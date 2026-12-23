@@ -1,0 +1,7 @@
+# El ejecutable se genera con compilar.ps1; no se versiona.
+*.exe
+*.pdb
+
+# Salidas de los modos de diagnóstico (--dump, --bench)
+dump.txt
+bench.txt

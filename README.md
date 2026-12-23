@@ -1,0 +1,103 @@
+# MonitorBarra
+
+Widget para la barra de tareas de Windows 11 que muestra el consumo del PC (CPU, RAM, GPU, VRAM, temperatura y vatios) justo a la izquierda del botón Inicio.
+
+![MonitorBarra en la barra de tareas](docs/captura.png)
+
+> **Proyecto generado con IA y publicado como material formativo.**
+> Todo el código lo escribió un asistente de IA (Claude, en Claude Code) a partir de una petición de una frase. Está probado en un único equipo y tiene partes sin probar, señaladas abajo y en el propio código. Úsalo para aprender y revísalo antes de fiarte de él.
+
+## Qué muestra
+
+| Columna | Dato | Origen |
+|---|---|---|
+| CPU | % de tiempo de procesador ocupado | `GetSystemTimes` |
+| RAM | % de memoria física en uso | `GlobalMemoryStatusEx` |
+| GPU | % de uso de la gráfica NVIDIA | NVML |
+| VRAM | GB de memoria gráfica en uso | NVML |
+| TEMP | temperatura de la GPU | NVML |
+| GPU W | vatios que consume la GPU | NVML |
+| BAT W | vatios que consume todo el equipo (solo funcionando con batería) | `CallNtPowerInformation` |
+
+Cada valor lleva una barrita de nivel que pasa a ámbar y a rojo cuando es alto. Sin gráfica NVIDIA, las cuatro columnas de GPU no aparecen.
+
+- **Pasar el ratón por encima:** detalle (GB usados, modelo de GPU, estado de la batería).
+- **Clic:** abre el Administrador de tareas.
+- **Clic derecho:** «Iniciar con Windows» y «Cerrar el widget».
+
+## Requisitos
+
+- Windows 11 de 64 bits.
+- .NET Framework 4.8, que ya viene con Windows 11. No hace falta Visual Studio ni el SDK de .NET.
+- Opcional: gráfica NVIDIA con su driver, para las columnas de GPU.
+
+## Instalación
+
+1. Descarga o clona el repositorio.
+2. Haz doble clic en `Instalar.cmd`.
+
+El instalador hace cuatro cosas, todas en tu usuario y sin permisos de administrador:
+
+1. Compila `MonitorBarra.exe` si no existe (el ejecutable no se distribuye en el repositorio).
+2. Lo copia a `%LOCALAPPDATA%\Programs\MonitorBarra`.
+3. Añade la entrada `MonitorBarra` en `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` para que arranque con Windows.
+4. Lo pone en marcha.
+
+`Desinstalar.cmd` deshace los tres últimos pasos.
+
+Para compilar sin instalar:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\compilar.ps1
+```
+
+## Diagnóstico
+
+| Opción | Qué hace |
+|---|---|
+| `MonitorBarra.exe --dump salida.txt` | Escribe una lectura de todos los sensores y de la posición de la barra, y termina. |
+| `MonitorBarra.exe --bench salida.txt` | Mide el coste en CPU de cada grupo de lecturas (20 repeticiones). |
+| `MonitorBarra.exe --sin-pausa` | Funciona normal, pero sin pausarse con la sesión bloqueada. |
+
+## Estado de las pruebas
+
+Todo se comprobó en un solo equipo: portátil con Windows 11 Pro (build 26300), Ryzen 7 4800H, GTX 1660 Ti, pantalla de 1920×1080 al 125 %, barra centrada, tema claro y siempre enchufado.
+
+| Comprobado | Cómo |
+|---|---|
+| Compila con el `csc.exe` de Windows | Ejecutando `compilar.ps1` |
+| Se coloca a la izquierda de Inicio, por encima de la barra | Captura de pantalla y orden Z de las ventanas |
+| Uso, temperatura y vatios de la GPU | Comparados con `nvidia-smi` |
+| Memoria RAM | Comparada con la que informa el sistema (9,3 frente a 9,7 GB, leídas con segundos de diferencia) |
+| Se pausa con la sesión bloqueada | 16 ms de CPU en 10 s durante el bloqueo |
+| El instalador copia, registra el arranque y lanza | Leyendo el registro y la ruta del proceso |
+| Consumo propio | ≈0,15 % de CPU total (328 ms en 15 s, 16 hilos) y entre 78 y 100 MB de RAM |
+
+**Sin probar:**
+
+- El clic, el menú del clic derecho y el aviso emergente.
+- Que se oculte con aplicaciones a pantalla completa.
+- Que se recupere si se reinicia el Explorador de Windows.
+- Que arranque de verdad tras reiniciar el equipo, y `Desinstalar.cmd`.
+- La columna BAT W (el equipo estuvo siempre enchufado) y el % de CPU frente al Administrador de tareas.
+- Tema oscuro, barra alineada a la izquierda, barra con ocultación automática y recorte de columnas por falta de sitio.
+- Equipos sin NVIDIA o sin batería, varios monitores, otras escalas de pantalla, Windows 10.
+
+## Limitaciones conocidas
+
+- **Depende de detalles internos de Windows.** Localiza el botón Inicio por un identificador no documentado de la barra de tareas; una actualización de Windows puede romperlo.
+- **CPU.** El porcentaje se calcula por tiempo de uso y puede salir algo más bajo que en el Administrador de tareas.
+- **VRAM.** Marca unos 0,17 GB más que `nvidia-smi` (probablemente memoria reservada por el driver; sin confirmar).
+- **GPU.** Solo se mide la gráfica NVIDIA; las integradas de AMD o Intel no.
+- **Vatios totales.** Windows solo los da funcionando con batería.
+- **Un monitor.** Solo se muestra en la barra de la pantalla principal.
+
+## Material formativo
+
+- [docs/COMO-FUNCIONA.md](docs/COMO-FUNCIONA.md): las ideas técnicas del widget y cómo añadir una columna.
+- [docs/COMO-SE-HIZO-CON-IA.md](docs/COMO-SE-HIZO-CON-IA.md): el proceso completo con el asistente, con las mediciones, los errores que cometió y lo que enseñan.
+- En [`MonitorBarra.cs`](MonitorBarra.cs), las etiquetas `[LECCIÓN]` marcan decisiones que salieron de medir o de corregir un error, e `[IA-REVISAR]` marca los puntos donde el código generado merece desconfianza.
+
+## Licencia
+
+[MIT](LICENSE).

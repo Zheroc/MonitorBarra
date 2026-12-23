@@ -1,0 +1,874 @@
+// =====================================================================================
+// MonitorBarra: widget de consumo del PC superpuesto a la barra de tareas de Windows 11,
+// colocado justo a la izquierda del botón Inicio.
+//
+// Se compila con el csc.exe de .NET Framework 4.x (ver compilar.ps1), por eso usa C# 5:
+// sin interpolación de cadenas, sin "?.", sin "out var".
+//
+// ORIGEN: este archivo lo escribió íntegramente un asistente de IA (Claude, en Claude Code)
+// a partir de una petición de una frase. Se publica también como material formativo sobre
+// desarrollo asistido por IA; el proceso completo está en docs/COMO-SE-HIZO-CON-IA.md.
+//
+// CÓMO LEERLO. Además de los comentarios normales hay dos etiquetas:
+//
+//   [LECCIÓN]     Una decisión que salió de medir o de corregir un error durante el
+//                 desarrollo. Explica el porqué, no solo el qué.
+//   [IA-REVISAR]  Un punto donde el código generado por IA merece la desconfianza de quien
+//                 lo lea: depende de detalles no documentados de Windows, se escribió de
+//                 memoria sin una fuente que lo respalde, o no se ha probado.
+//
+// MAPA DEL ARCHIVO (en este orden):
+//   Native       Declaraciones P/Invoke de Win32, energía y NVML (GPU NVIDIA).
+//   IUIAutomation…  Interop COM mínimo, escrito a mano, para localizar el botón Inicio.
+//   Snapshot     Una lectura: valores de los sensores + geometría de la barra.
+//   Sensors      Lee CPU, RAM, GPU y batería.
+//   BarLocator   Encuentra la barra de tareas y la posición del botón Inicio.
+//   Autostart    Entrada "Iniciar con Windows" del registro.
+//   Palette, Column, Overlay   La interfaz (WPF construido por código, sin XAML).
+//   App          Hilo de fondo que lee y ventana que pinta.
+//   Program      Punto de entrada y modos de diagnóstico (--dump, --bench, --sin-pausa).
+// =====================================================================================
+
+using System;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using Microsoft.Win32;
+
+namespace MonitorBarra
+{
+    // ---------------------------------------------------------------- Win32
+
+    static class Native
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RECT { public int Left, Top, Right, Bottom; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MEMORYSTATUSEX
+        {
+            public uint dwLength, dwMemoryLoad;
+            public ulong ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile,
+                         ullTotalVirtual, ullAvailVirtual, ullAvailExtendedVirtual;
+        }
+
+        // [IA-REVISAR] La distribución de esta estructura se escribió de memoria. Un campo de
+        // más o de menos no da error: da números absurdos. Solo se comprobó que los valores eran
+        // verosímiles (porcentaje subiendo mientras cargaba, unos 30 W de carga); no se
+        // contrastó con la cabecera oficial ni con otra herramienta.
+        [StructLayout(LayoutKind.Sequential)]
+        public struct SYSTEM_BATTERY_STATE
+        {
+            public byte AcOnLine, BatteryPresent, Charging, Discharging, Spare1, Spare2, Spare3, Tag;
+            public uint MaxCapacity, RemainingCapacity;
+            public int Rate; // mW; negativo al descargar
+            public uint EstimatedTime, DefaultAlert1, DefaultAlert2;
+        }
+
+        public const int GWL_EXSTYLE = -20;
+        public const long WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+        [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+        [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int idx);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] public static extern IntPtr SetWindowLongPtr(IntPtr h, int idx, IntPtr v);
+
+        [DllImport("kernel32.dll")] public static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX m);
+        [DllImport("kernel32.dll")] public static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+
+        [DllImport("powrprof.dll")] public static extern uint CallNtPowerInformation(int level, IntPtr inBuf, uint inLen, out SYSTEM_BATTERY_STATE state, uint outLen);
+        [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
+
+        // NVML: la librería de telemetría que instala el driver de NVIDIA (la misma que usa nvidia-smi).
+        // La alternativa obvia, lanzar nvidia-smi cada segundo y leer su salida, crea un proceso
+        // por lectura; llamar a la librería lo evita.
+        // [IA-REVISAR] Uso, temperatura y vatios coincidieron con nvidia-smi. La VRAM no: el
+        // widget marcaba unos 0,17 GB más (0,23 GB frente a 59 MiB). Probablemente esta función
+        // cuenta la memoria que reserva el driver y nvidia-smi no, pero no se ha confirmado.
+        [StructLayout(LayoutKind.Sequential)] public struct NvUtil { public uint Gpu, Memory; }
+        [StructLayout(LayoutKind.Sequential)] public struct NvMem { public ulong Total, Free, Used; }
+        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)] public static extern int nvmlInit_v2();
+        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)] public static extern int nvmlDeviceGetHandleByIndex_v2(uint index, out IntPtr device);
+        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] public static extern int nvmlDeviceGetName(IntPtr device, StringBuilder name, uint length);
+        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)] public static extern int nvmlDeviceGetUtilizationRates(IntPtr device, out NvUtil util);
+        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)] public static extern int nvmlDeviceGetMemoryInfo(IntPtr device, out NvMem mem);
+        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)] public static extern int nvmlDeviceGetTemperature(IntPtr device, int sensor, out uint temp);
+        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)] public static extern int nvmlDeviceGetPowerUsage(IntPtr device, out uint milliwatts);
+    }
+
+    // ---------------------------------------------------------------- UI Automation (COM)
+    // Declaración mínima de la API nativa de UI Automation: solo los métodos que se usan,
+    // con huecos (_n) para respetar el orden de la tabla virtual.
+    //
+    // [LECCIÓN] Este cambio nació de una hipótesis equivocada. La primera versión usaba
+    // System.Windows.Automation (la envoltura administrada) y gastaba demasiada CPU; el
+    // asistente culpó a la envoltura y la sustituyó por estas declaraciones. El consumo apenas
+    // bajó: los culpables eran otros dos (ver Sensors.ReadCpu y BarLocator). El cambio se
+    // quedó porque quita dos dependencias (la memoria bajó de 107 a 80 MB, pero en esa
+    // medición también se habían quitado los contadores PDH, así que no se sabe cuánto es
+    // mérito suyo). A cambio introdujo el punto más frágil del archivo.
+    //
+    // [IA-REVISAR] En COM se llama a los métodos por su
+    // posición en la tabla virtual, no por su nombre: si falta o sobra un hueco se ejecuta
+    // OTRO método con los argumentos equivocados, y lo normal es que el proceso se cierre sin
+    // más. El orden y los identificadores (GUID) se escribieron de memoria. La única
+    // comprobación fue que devuelven las mismas coordenadas que la envoltura administrada
+    // había dado antes (Inicio en x=490, Widgets hasta x=68). Antes de añadir métodos,
+    // contrástalo con UIAutomationClient.h del SDK de Windows.
+
+    [ComImport, Guid("ff48dba4-60ef-4201-aa87-54103eef594e")]
+    class CUIAutomation { }
+
+    [ComImport, Guid("352ffba8-0973-437c-a61f-f64cafd81df9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IUIAutomationCondition { }
+
+    [ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IUIAutomation
+    {
+        void _1(); void _2(); void _3();
+        [PreserveSig] int ElementFromHandle(IntPtr hwnd, out IUIAutomationElement element);
+        void _5(); void _6(); void _7(); void _8(); void _9(); void _10(); void _11(); void _12();
+        void _13(); void _14(); void _15(); void _16(); void _17(); void _18(); void _19(); void _20();
+        [PreserveSig] int CreatePropertyCondition(int propertyId, object value, out IUIAutomationCondition condition);
+    }
+
+    [ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IUIAutomationElement
+    {
+        void _1(); void _2();
+        [PreserveSig] int FindFirst(int scope, IUIAutomationCondition condition, out IUIAutomationElement found);
+        void _4(); void _5(); void _6(); void _7();
+        [PreserveSig] int GetCurrentPropertyValue(int propertyId, out object value);
+    }
+
+    // ---------------------------------------------------------------- Datos
+
+    /// <summary>Una lectura completa: sensores + geometría de la barra. Se crea en el hilo de fondo.</summary>
+    sealed class Snapshot
+    {
+        public double Cpu = double.NaN, RamPct = double.NaN, RamUsedGb, RamTotalGb;
+        public bool HasGpu;
+        public string GpuName = "";
+        public double Gpu = double.NaN, VramUsedGb = double.NaN, VramTotalGb, GpuTemp = double.NaN, GpuW = double.NaN;
+        public bool HasBattery, OnBattery, Charging;
+        public int BatPct;
+        public double BatW = double.NaN;
+
+        public IntPtr Taskbar;
+        public Native.RECT Bar;
+        public double Scale = 1;
+        public int StartLeft = -1, LeftLimit, TrayLeft = -1;
+        public bool Light, Fullscreen;
+    }
+
+    sealed class Sensors
+    {
+        bool nvmlOk, havePrev;
+        long prevIdle, prevKernel, prevUser;
+        IntPtr gpu;
+        string gpuName = "";
+
+        public Sensors()
+        {
+            try
+            {
+                if (Native.nvmlInit_v2() == 0 && Native.nvmlDeviceGetHandleByIndex_v2(0, out gpu) == 0)
+                {
+                    nvmlOk = true;
+                    StringBuilder sb = new StringBuilder(96);
+                    if (Native.nvmlDeviceGetName(gpu, sb, 96) == 0)
+                        gpuName = sb.ToString().Replace("NVIDIA ", "").Replace("GeForce ", "");
+                }
+            }
+            catch { nvmlOk = false; } // sin driver NVIDIA: se ocultan las columnas de GPU
+        }
+
+        public void Fill(Snapshot s)
+        {
+            s.Cpu = ReadCpu();
+
+            Native.MEMORYSTATUSEX m = new Native.MEMORYSTATUSEX();
+            m.dwLength = (uint)Marshal.SizeOf(typeof(Native.MEMORYSTATUSEX));
+            if (Native.GlobalMemoryStatusEx(ref m) && m.ullTotalPhys > 0)
+            {
+                const double GB = 1024.0 * 1024 * 1024;
+                s.RamTotalGb = m.ullTotalPhys / GB;
+                s.RamUsedGb = (m.ullTotalPhys - m.ullAvailPhys) / GB;
+                s.RamPct = 100.0 * s.RamUsedGb / s.RamTotalGb;
+            }
+
+            if (nvmlOk)
+            {
+                try
+                {
+                    s.HasGpu = true;
+                    s.GpuName = gpuName;
+                    Native.NvUtil u; Native.NvMem mem; uint t, mw;
+                    if (Native.nvmlDeviceGetUtilizationRates(gpu, out u) == 0) s.Gpu = u.Gpu;
+                    if (Native.nvmlDeviceGetMemoryInfo(gpu, out mem) == 0 && mem.Total > 0)
+                    {
+                        const double GB = 1024.0 * 1024 * 1024;
+                        s.VramUsedGb = mem.Used / GB;
+                        s.VramTotalGb = mem.Total / GB;
+                    }
+                    if (Native.nvmlDeviceGetTemperature(gpu, 0, out t) == 0) s.GpuTemp = t;
+                    if (Native.nvmlDeviceGetPowerUsage(gpu, out mw) == 0) s.GpuW = mw / 1000.0;
+                }
+                catch { s.HasGpu = false; }
+            }
+
+            try
+            {
+                Native.SYSTEM_BATTERY_STATE b;
+                uint size = (uint)Marshal.SizeOf(typeof(Native.SYSTEM_BATTERY_STATE));
+                if (Native.CallNtPowerInformation(5 /* SystemBatteryState */, IntPtr.Zero, 0, out b, size) == 0 && b.BatteryPresent != 0)
+                {
+                    s.HasBattery = true;
+                    s.OnBattery = b.AcOnLine == 0;
+                    s.Charging = b.Charging != 0;
+                    if (b.MaxCapacity > 0) s.BatPct = (int)Math.Round(100.0 * b.RemainingCapacity / b.MaxCapacity);
+                    if (b.Rate != int.MinValue && b.Rate != 0) s.BatW = Math.Abs(b.Rate) / 1000.0;
+                }
+            }
+            catch { }
+        }
+
+        double ReadCpu()
+        {
+            // Porcentaje de tiempo de CPU ocupado desde la lectura anterior.
+            //
+            // [LECCIÓN] La primera versión leía el contador de rendimiento "% Processor Utility",
+            // que es el dato exacto del Administrador de tareas. En el equipo de pruebas, solo
+            // inicializar esos contadores (PDH) costó 9,6 s de reloj y 16,7 s de CPU. Se cambió
+            // precisión por coste: este valor se basa en tiempo de CPU y puede salir algo más
+            // bajo que el del Administrador de tareas, pero es instantáneo.
+            long idle, kernel, user;
+            if (!Native.GetSystemTimes(out idle, out kernel, out user)) return double.NaN;
+            double result = double.NaN;
+            if (havePrev)
+            {
+                long total = (kernel - prevKernel) + (user - prevUser);
+                if (total > 0) result = 100.0 * (total - (idle - prevIdle)) / total;
+            }
+            prevIdle = idle; prevKernel = kernel; prevUser = user; havePrev = true;
+            return result;
+        }
+    }
+
+    /// <summary>Localiza la barra de tareas y, dentro de ella, el botón Inicio (vía UI Automation).</summary>
+    sealed class BarLocator
+    {
+        const int AutomationIdProperty = 30011, BoundingRectangleProperty = 30001, ScopeDescendants = 4;
+
+        IntPtr bar;
+        IUIAutomation uia;
+        IUIAutomationCondition isStart, isWidgets;
+        // [LECCIÓN] Buscar un botón dentro de la barra cuesta cientos de ms (entre 185 y 541 en
+        // las pruebas); releer la posición de uno ya localizado, unos 3 ms. La versión que
+        // buscaba en cada lectura gastaba un 14 % de un núcleo. Por eso se guardan los elementos
+        // y solo se vuelve a buscar si se pierden.
+        IUIAutomationElement startEl, widgetsEl;
+        int sinceSearch = int.MaxValue / 2;
+
+        public void Fill(Snapshot s)
+        {
+            if (bar == IntPtr.Zero || !Native.IsWindow(bar))
+            {
+                bar = Native.FindWindow("Shell_TrayWnd", null);
+                Release(ref startEl);
+                Release(ref widgetsEl);
+                sinceSearch = int.MaxValue / 2;
+            }
+            s.Taskbar = bar;
+            if (bar == IntPtr.Zero) return;
+
+            Native.GetWindowRect(bar, out s.Bar);
+            uint dpi = Native.GetDpiForWindow(bar);
+            s.Scale = dpi > 0 ? dpi / 96.0 : 1.0;
+
+            int startLeft = -1, widgetsRight = -1;
+            try { Query(out startLeft, out widgetsRight); } catch { }
+            s.StartLeft = startLeft;
+            s.LeftLimit = (widgetsRight > 0 && widgetsRight <= startLeft) ? widgetsRight : s.Bar.Left;
+
+            IntPtr tray = Native.FindWindowEx(bar, IntPtr.Zero, "TrayNotifyWnd", null);
+            Native.RECT tr;
+            if (tray != IntPtr.Zero && Native.GetWindowRect(tray, out tr) && tr.Right > tr.Left) s.TrayLeft = tr.Left;
+        }
+
+        void Query(out int startLeft, out int widgetsRight)
+        {
+            startLeft = -1; widgetsRight = -1;
+            if (uia == null)
+            {
+                // [IA-REVISAR] "StartButton" y "WidgetsButton" son identificadores internos de la
+                // barra de Windows 11. No están documentados: se obtuvieron inspeccionando la barra
+                // del equipo de pruebas (build 26300) y Microsoft puede cambiarlos cuando quiera.
+                uia = (IUIAutomation)new CUIAutomation();
+                uia.CreatePropertyCondition(AutomationIdProperty, "StartButton", out isStart);
+                uia.CreatePropertyCondition(AutomationIdProperty, "WidgetsButton", out isWidgets);
+            }
+
+            double[] rs = RectOf(ref startEl), rw = RectOf(ref widgetsEl);
+
+            // Búsqueda lenta: como mucho cada 10 s si falta Inicio, o cada 60 s si solo falta Widgets
+            // (puede estar desactivado en la configuración de la barra).
+            sinceSearch++;
+            if ((startEl == null && sinceSearch >= 10) || (widgetsEl == null && sinceSearch >= 60))
+            {
+                sinceSearch = 0;
+                IUIAutomationElement root;
+                if (uia.ElementFromHandle(bar, out root) == 0 && root != null)
+                {
+                    try
+                    {
+                        if (startEl == null && isStart != null) { root.FindFirst(ScopeDescendants, isStart, out startEl); rs = RectOf(ref startEl); }
+                        if (widgetsEl == null && isWidgets != null) { root.FindFirst(ScopeDescendants, isWidgets, out widgetsEl); rw = RectOf(ref widgetsEl); }
+                    }
+                    finally { Marshal.ReleaseComObject(root); }
+                }
+            }
+
+            if (rs != null) startLeft = (int)rs[0];
+            if (rw != null) widgetsRight = (int)(rw[0] + rw[2]);
+        }
+
+        /// <returns>{izquierda, arriba, ancho, alto} en píxeles de pantalla; si el elemento ya no
+        /// es válido lo libera y devuelve null.</returns>
+        static double[] RectOf(ref IUIAutomationElement e)
+        {
+            if (e == null) return null;
+            try
+            {
+                object v;
+                if (e.GetCurrentPropertyValue(BoundingRectangleProperty, out v) == 0)
+                {
+                    double[] r = v as double[];
+                    if (r != null && r.Length == 4 && r[2] > 0) return r;
+                }
+            }
+            catch { }
+            Release(ref e);
+            return null;
+        }
+
+        static void Release(ref IUIAutomationElement e)
+        {
+            if (e == null) return;
+            try { Marshal.ReleaseComObject(e); } catch { }
+            e = null;
+        }
+    }
+
+    static class Autostart
+    {
+        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", Name = "MonitorBarra";
+
+        public static bool IsEnabled()
+        {
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey))
+                    return k != null && k.GetValue(Name) != null;
+            }
+            catch { return false; }
+        }
+
+        public static void Set(bool on)
+        {
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(RunKey))
+                {
+                    if (on) k.SetValue(Name, "\"" + Assembly.GetExecutingAssembly().Location + "\"");
+                    else k.DeleteValue(Name, false);
+                }
+            }
+            catch { }
+        }
+    }
+
+    // ---------------------------------------------------------------- Interfaz
+
+    sealed class Palette
+    {
+        public Brush Text, Track, Normal, Warn, Crit, Hover;
+
+        public static Palette For(bool light)
+        {
+            Palette p = new Palette();
+            if (light)
+            {
+                p.Text = B(0xFF, 0x1B, 0x1B, 0x1B); p.Track = B(0x26, 0x00, 0x00, 0x00); p.Hover = B(0x12, 0x00, 0x00, 0x00);
+                p.Normal = B(0xFF, 0x00, 0x5F, 0xB8); p.Warn = B(0xFF, 0xB3, 0x6B, 0x00); p.Crit = B(0xFF, 0xC4, 0x2B, 0x1C);
+            }
+            else
+            {
+                p.Text = B(0xFF, 0xFF, 0xFF, 0xFF); p.Track = B(0x30, 0xFF, 0xFF, 0xFF); p.Hover = B(0x16, 0xFF, 0xFF, 0xFF);
+                p.Normal = B(0xFF, 0x60, 0xCD, 0xFF); p.Warn = B(0xFF, 0xFF, 0xC8, 0x3D); p.Crit = B(0xFF, 0xFF, 0x7B, 0x72);
+            }
+            return p;
+        }
+
+        static Brush B(byte a, byte r, byte g, byte b)
+        {
+            SolidColorBrush br = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+            br.Freeze();
+            return br;
+        }
+    }
+
+    /// <summary>Una métrica: etiqueta, valor y una barrita de nivel.</summary>
+    sealed class Column
+    {
+        public const double Width = 44, BarWidth = 28;
+        public readonly StackPanel Root;
+        public bool Active = true;
+        readonly TextBlock label, value;
+        readonly Border track, fill;
+        int level;
+
+        public Column(string name)
+        {
+            FontFamily font = new FontFamily("Segoe UI Variable Text, Segoe UI");
+            label = new TextBlock { Text = name, FontFamily = font, FontSize = 9, Opacity = 0.66, HorizontalAlignment = HorizontalAlignment.Center };
+            value = new TextBlock { Text = "–", FontFamily = font, FontSize = 13, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, -1, 0, 0) };
+            fill = new Border { Height = 3, Width = 0, CornerRadius = new CornerRadius(1.5), HorizontalAlignment = HorizontalAlignment.Left };
+            track = new Border { Height = 3, Width = BarWidth, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 2, 0, 0), Child = fill };
+            Root = new StackPanel { Width = Width, VerticalAlignment = VerticalAlignment.Center };
+            Root.Children.Add(label);
+            Root.Children.Add(value);
+            Root.Children.Add(track);
+        }
+
+        /// <param name="lvl">0 normal, 1 aviso, 2 critico</param>
+        public void Set(string text, double fraction, int lvl, Palette p)
+        {
+            value.Text = text;
+            level = lvl;
+            if (double.IsNaN(fraction)) fraction = 0;
+            fill.Width = Math.Round(BarWidth * Math.Max(0, Math.Min(1, fraction)));
+            Paint(p);
+        }
+
+        public void Paint(Palette p)
+        {
+            label.Foreground = p.Text;
+            value.Foreground = level == 2 ? p.Crit : (level == 1 ? p.Warn : p.Text);
+            track.Background = p.Track;
+            fill.Background = level == 2 ? p.Crit : (level == 1 ? p.Warn : p.Normal);
+        }
+    }
+
+    sealed class Overlay : Window
+    {
+        public readonly IntPtr OwnerHandle;
+        const double Gap = 6;
+
+        readonly Border root;
+        readonly TextBlock tipText;
+        readonly Column cCpu = new Column("CPU"), cRam = new Column("RAM"), cGpu = new Column("GPU"),
+                        cVram = new Column("VRAM"), cTemp = new Column("TEMP"), cW = new Column("GPU W"), cBat = new Column("BAT W");
+        readonly Column[] cols;
+        Palette palette = Palette.For(true);
+        bool light = true, hover;
+        IntPtr hwnd;
+
+        public Overlay(IntPtr taskbar)
+        {
+            OwnerHandle = taskbar;
+            Title = "MonitorBarra";
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ResizeMode = ResizeMode.NoResize;
+            ShowInTaskbar = false;
+            ShowActivated = false;
+            Focusable = false;
+            Topmost = true;
+            UseLayoutRounding = true;
+            SnapsToDevicePixels = true;
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = -10000; Top = -10000; Width = Column.Width; Height = 40;
+
+            // Al ser "propiedad" (owned window) de la barra de tareas, Windows la mantiene siempre
+            // encima de ella. La alternativa habitual, reafirmar "siempre visible" con un
+            // temporizador, parpadea cada vez que se pulsa la barra.
+            //
+            // [IA-REVISAR] Se comprobó que la ventana queda por encima de la barra. NO se comprobó
+            // lo que el diseño da por hecho: que Windows la retire junto con la barra cuando una
+            // aplicación pasa a pantalla completa. Por si no lo hace, Program.UserState() la
+            // oculta también por su cuenta; esa segunda vía tampoco se ha probado.
+            new WindowInteropHelper(this).Owner = taskbar;
+
+            cols = new Column[] { cCpu, cRam, cGpu, cVram, cTemp, cW, cBat };
+            StackPanel row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            foreach (Column c in cols) row.Children.Add(c.Root);
+
+            root = new Border { CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 4, 0, 4), Child = row, Cursor = Cursors.Hand };
+            Content = root;
+
+            tipText = new TextBlock { FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"), FontSize = 12, LineHeight = 18 };
+            root.ToolTip = new ToolTip { Content = tipText, Placement = PlacementMode.Top, VerticalOffset = -6 };
+            ToolTipService.SetInitialShowDelay(root, 350);
+            ToolTipService.SetShowDuration(root, 60000);
+
+            root.MouseEnter += delegate { hover = true; PaintRoot(); };
+            root.MouseLeave += delegate { hover = false; PaintRoot(); };
+            root.MouseLeftButtonUp += delegate { OpenTaskManager(); };
+            // Con el foco en la ventana el menú se cierra solo al hacer clic fuera.
+            root.PreviewMouseRightButtonDown += delegate { if (hwnd != IntPtr.Zero) Native.SetForegroundWindow(hwnd); };
+            root.ContextMenu = BuildMenu();
+
+            SourceInitialized += delegate
+            {
+                hwnd = new WindowInteropHelper(this).Handle;
+                long ex = Native.GetWindowLongPtr(hwnd, Native.GWL_EXSTYLE).ToInt64();
+                Native.SetWindowLongPtr(hwnd, Native.GWL_EXSTYLE, new IntPtr(ex | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE));
+            };
+
+            PaintRoot();
+            foreach (Column c in cols) c.Paint(palette);
+        }
+
+        // [IA-REVISAR] El menú, el clic y el aviso emergente no se han probado nunca: durante el
+        // desarrollo nadie movió el ratón sobre el widget. En una ventana que no toma el foco
+        // (WS_EX_NOACTIVATE) los menús de WPF pueden no cerrarse al hacer clic fuera; el
+        // SetForegroundWindow de arriba intenta evitarlo.
+        ContextMenu BuildMenu()
+        {
+            ContextMenu menu = new ContextMenu();
+            MenuItem task = new MenuItem { Header = "Abrir el Administrador de tareas" };
+            task.Click += delegate { OpenTaskManager(); };
+            MenuItem auto = new MenuItem { Header = "Iniciar con Windows", IsCheckable = true };
+            auto.Click += delegate { Autostart.Set(auto.IsChecked); };
+            MenuItem quit = new MenuItem { Header = "Cerrar el widget" };
+            quit.Click += delegate { Application.Current.Shutdown(); };
+            menu.Items.Add(task);
+            menu.Items.Add(auto);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(quit);
+            menu.Opened += delegate { auto.IsChecked = Autostart.IsEnabled(); };
+            return menu;
+        }
+
+        static void OpenTaskManager()
+        {
+            try { Process.Start("taskmgr.exe"); } catch { }
+        }
+
+        void PaintRoot()
+        {
+            // Alfa 1/255: invisible, pero hace que toda la zona del widget reciba el ratón.
+            root.Background = hover ? palette.Hover : new SolidColorBrush(Color.FromArgb(1, 128, 128, 128));
+        }
+
+        public void Update(Snapshot s)
+        {
+            if (s.Light != light)
+            {
+                light = s.Light;
+                palette = Palette.For(light);
+                PaintRoot();
+            }
+
+            cCpu.Set(Pct(s.Cpu), s.Cpu / 100, Level(s.Cpu, 65, 85), palette);
+            cRam.Set(Pct(s.RamPct), s.RamPct / 100, Level(s.RamPct, 75, 90), palette);
+
+            cGpu.Active = cVram.Active = cTemp.Active = cW.Active = s.HasGpu;
+            if (s.HasGpu)
+            {
+                double vramPct = s.VramTotalGb > 0 ? 100 * s.VramUsedGb / s.VramTotalGb : double.NaN;
+                cGpu.Set(Pct(s.Gpu), s.Gpu / 100, Level(s.Gpu, 65, 85), palette);
+                cVram.Set(double.IsNaN(s.VramUsedGb) ? "–" : s.VramUsedGb.ToString("0.0") + "G", vramPct / 100, Level(vramPct, 75, 90), palette);
+                cTemp.Set(Num(s.GpuTemp, "°"), s.GpuTemp / 95, Level(s.GpuTemp, 72, 83), palette);
+                cW.Set(Num(s.GpuW, "W"), s.GpuW / 80, 0, palette);
+            }
+
+            // El consumo total del equipo solo se puede medir cuando funciona con batería.
+            cBat.Active = s.HasBattery && s.OnBattery && !double.IsNaN(s.BatW);
+            if (cBat.Active) cBat.Set(Num(s.BatW, "W"), s.BatW / 60, Level(s.BatW, 30, 45), palette);
+
+            tipText.Text = BuildTip(s);
+            Place(s);
+        }
+
+        void Place(Snapshot s)
+        {
+            int want = 0;
+            foreach (Column c in cols) if (c.Active) want++;
+
+            double scale = s.Scale;
+            double right = 0;
+            int n = 0;
+            if (s.StartLeft >= 0)
+            {
+                right = s.StartLeft / scale - Gap;
+                double avail = right - (s.LeftLimit / scale + Gap);
+                n = Math.Min(want, (int)Math.Floor(avail / Column.Width));
+            }
+            if (n < 2 && s.TrayLeft > 0)
+            {
+                // Barra alineada a la izquierda (sin hueco junto a Inicio): se coloca junto a la bandeja.
+                right = s.TrayLeft / scale - Gap;
+                n = want;
+            }
+
+            if (n < 1 || s.Fullscreen || s.Bar.Bottom <= s.Bar.Top)
+            {
+                if (IsVisible) Hide();
+                return;
+            }
+
+            // Si no caben todas, se descartan las columnas del final.
+            int shown = 0;
+            foreach (Column c in cols)
+            {
+                bool vis = c.Active && shown < n;
+                if (vis) shown++;
+                Visibility v = vis ? Visibility.Visible : Visibility.Collapsed;
+                if (c.Root.Visibility != v) c.Root.Visibility = v;
+            }
+
+            double w = shown * Column.Width, h = (s.Bar.Bottom - s.Bar.Top) / scale;
+            double left = right - w, top = s.Bar.Top / scale;
+            if (Math.Abs(Width - w) > 0.1) Width = w;
+            if (Math.Abs(Height - h) > 0.1) Height = h;
+            if (Math.Abs(Left - left) > 0.1) Left = left;
+            if (Math.Abs(Top - top) > 0.1) Top = top;
+            if (!IsVisible) Show();
+        }
+
+        static int Level(double v, double warn, double crit)
+        {
+            if (double.IsNaN(v)) return 0;
+            return v >= crit ? 2 : (v >= warn ? 1 : 0);
+        }
+
+        static string Pct(double v) { return Num(v, "%"); }
+
+        static string Num(double v, string unit)
+        {
+            return double.IsNaN(v) ? "–" : Math.Round(v).ToString("0") + unit;
+        }
+
+        static string BuildTip(Snapshot s)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append("CPU: ").Append(Num(s.Cpu, " %"));
+            sb.Append("\nRAM: ").Append(s.RamUsedGb.ToString("0.0")).Append(" / ").Append(s.RamTotalGb.ToString("0.0")).Append(" GB (").Append(Num(s.RamPct, " %")).Append(")");
+            if (s.HasGpu)
+            {
+                sb.Append("\nGPU ").Append(s.GpuName).Append(": ").Append(Num(s.Gpu, " %"))
+                  .Append(" · ").Append(Num(s.GpuTemp, " °C")).Append(" · ").Append(double.IsNaN(s.GpuW) ? "–" : s.GpuW.ToString("0.0") + " W");
+                if (!double.IsNaN(s.VramUsedGb))
+                    sb.Append("\nVRAM: ").Append(s.VramUsedGb.ToString("0.0")).Append(" / ").Append(s.VramTotalGb.ToString("0.0")).Append(" GB");
+            }
+            if (s.HasBattery)
+            {
+                sb.Append("\nBatería: ").Append(s.BatPct).Append(" %");
+                if (s.OnBattery) sb.Append(double.IsNaN(s.BatW) ? " · en uso" : " · consumo del equipo " + s.BatW.ToString("0.0") + " W");
+                else if (s.Charging) sb.Append(double.IsNaN(s.BatW) ? " · cargando" : " · cargando a " + s.BatW.ToString("0.0") + " W");
+                else sb.Append(" · enchufado");
+            }
+            sb.Append("\n\nClic: Administrador de tareas · Clic derecho: opciones");
+            return sb.ToString();
+        }
+    }
+
+    // ---------------------------------------------------------------- Aplicación
+
+    sealed class App : Application
+    {
+        Overlay win;
+        volatile bool stop;
+
+        protected override void OnStartup(StartupEventArgs e)
+        {
+            base.OnStartup(e);
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            // Todas las lecturas van en un hilo aparte: el hilo de la ventana nunca se bloquea.
+            // [LECCIÓN] Aquí no es solo buena práctica. Una ventana con dueño en otro proceso
+            // comparte cola de entrada con él: si este hilo se quedara esperando, la barra de
+            // tareas podría dejar de responder. Es el coste del truco de la "ventana con dueño".
+            Thread t = new Thread(Loop);
+            t.IsBackground = true;
+            t.Name = "sensores";
+            t.Start();
+        }
+
+        protected override void OnExit(ExitEventArgs e)
+        {
+            stop = true;
+            base.OnExit(e);
+        }
+
+        void Loop()
+        {
+            Sensors sensors = new Sensors();
+            BarLocator locator = new BarLocator();
+            Program.Read(sensors, locator); // la CPU se mide entre dos lecturas
+            Thread.Sleep(500);
+            while (!stop)
+            {
+                // [LECCIÓN] Esta pausa nació de un accidente: una captura de comprobación salió con
+                // el fondo de la pantalla de bloqueo porque el equipo se había bloqueado durante
+                // las pruebas. De ahí la idea de no leer nada cuando nadie mira.
+                if (Program.UserState() == 1) // pantalla bloqueada o salvapantallas: nada que mostrar
+                {
+                    Thread.Sleep(3000);
+                    continue;
+                }
+                Snapshot s = Program.Read(sensors, locator);
+                try { Dispatcher.BeginInvoke(new Action<Snapshot>(Apply), s); } catch { }
+                Thread.Sleep(1000);
+            }
+        }
+
+        void Apply(Snapshot s)
+        {
+            if (stop) return;
+            if (s.Taskbar == IntPtr.Zero)
+            {
+                if (win != null && win.IsVisible) win.Hide();
+                return;
+            }
+            // Si el Explorador se reinicia, su barra (y con ella nuestra ventana) se destruye: se crea otra.
+            // [IA-REVISAR] Razonado, no probado: nunca se reinició el Explorador con el widget en marcha.
+            if (win == null || win.OwnerHandle != s.Taskbar)
+            {
+                if (win != null) { Overlay old = win; win = null; try { old.Close(); } catch { } }
+                win = new Overlay(s.Taskbar);
+                win.Closed += delegate(object sender, EventArgs e) { if (ReferenceEquals(sender, win)) win = null; };
+            }
+            win.Update(s);
+        }
+    }
+
+    static class Program
+    {
+        /// <summary>Opción --sin-pausa: no detener las lecturas con la sesión bloqueada (para pruebas).</summary>
+        public static bool NoPause;
+
+        public static Snapshot Read(Sensors sensors, BarLocator locator)
+        {
+            Snapshot s = new Snapshot();
+            try { sensors.Fill(s); } catch { }
+            try { locator.Fill(s); } catch { }
+            try
+            {
+                object v = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 0);
+                s.Light = v is int && (int)v != 0;
+            }
+            catch { }
+            int state = UserState();
+            s.Fullscreen = state == 2 || state == 3;
+            return s;
+        }
+
+        /// <returns>1 = sesión bloqueada o salvapantallas, 2 = aplicación a pantalla completa,
+        /// 3 = Direct3D a pantalla completa; otros valores = uso normal.</returns>
+        public static int UserState()
+        {
+            if (NoPause) return 0;
+            try
+            {
+                int state;
+                return Native.SHQueryUserNotificationState(out state) == 0 ? state : 0;
+            }
+            catch { return 0; }
+        }
+
+        [STAThread]
+        static void Main(string[] args)
+        {
+            Native.SetProcessDPIAware();
+
+            if (args.Length == 2 && args[0] == "--dump")
+            {
+                Dump(args[1]);
+                return;
+            }
+            if (args.Length == 2 && args[0] == "--bench")
+            {
+                Bench(args[1]);
+                return;
+            }
+
+            NoPause = args.Length == 1 && args[0] == "--sin-pausa";
+
+            bool first;
+            using (new Mutex(true, "MonitorBarra.InstanciaUnica", out first))
+            {
+                if (!first) return; // ya hay uno en marcha
+                new App().Run();
+            }
+        }
+
+        /// <summary>Diagnóstico: coste en CPU de cada grupo de lecturas (20 repeticiones).</summary>
+        // [LECCIÓN] Este modo se añadió a mitad del desarrollo, cuando la primera explicación del
+        // exceso de CPU resultó incompleta. Medir cada parte por separado señaló al culpable real.
+        static void Bench(string path)
+        {
+            Process p = Process.GetCurrentProcess();
+            StringBuilder sb = new StringBuilder();
+            Stopwatch sw = Stopwatch.StartNew();
+            Sensors sensors = new Sensors();
+            BarLocator locator = new BarLocator();
+            p.Refresh();
+            sb.AppendLine("init: " + sw.ElapsedMilliseconds + " ms reloj, " + (int)p.TotalProcessorTime.TotalMilliseconds + " ms CPU");
+            string[] names = { "sensores", "barra+UIA", "lectura completa" };
+            for (int k = 0; k < 3; k++)
+            {
+                p.Refresh();
+                double c0 = p.TotalProcessorTime.TotalMilliseconds;
+                sw.Restart();
+                for (int i = 0; i < 20; i++)
+                {
+                    Snapshot s = new Snapshot();
+                    if (k == 0) sensors.Fill(s);
+                    else if (k == 1) locator.Fill(s);
+                    else Read(sensors, locator);
+                }
+                p.Refresh();
+                sb.AppendLine(names[k] + " x20: " + sw.ElapsedMilliseconds + " ms reloj, " + (int)(p.TotalProcessorTime.TotalMilliseconds - c0) + " ms CPU");
+            }
+            File.WriteAllText(path, sb.ToString());
+        }
+
+        /// <summary>Diagnóstico: escribe una lectura en un archivo de texto y termina.</summary>
+        static void Dump(string path)
+        {
+            Sensors sensors = new Sensors();
+            BarLocator locator = new BarLocator();
+            Read(sensors, locator);
+            Thread.Sleep(1000);
+            Snapshot s = Read(sensors, locator);
+            CultureInfo c = CultureInfo.InvariantCulture;
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("cpu=" + s.Cpu.ToString("0.0", c));
+            sb.AppendLine("ram=" + s.RamPct.ToString("0.0", c) + " (" + s.RamUsedGb.ToString("0.00", c) + "/" + s.RamTotalGb.ToString("0.00", c) + " GB)");
+            sb.AppendLine("gpu=" + s.HasGpu + " '" + s.GpuName + "' uso=" + s.Gpu.ToString("0", c) + " vram=" + s.VramUsedGb.ToString("0.00", c) + "/" + s.VramTotalGb.ToString("0.00", c) + " temp=" + s.GpuTemp.ToString("0", c) + " w=" + s.GpuW.ToString("0.00", c));
+            sb.AppendLine("bateria=" + s.HasBattery + " enBateria=" + s.OnBattery + " cargando=" + s.Charging + " pct=" + s.BatPct + " w=" + s.BatW.ToString("0.00", c));
+            sb.AppendLine("barra=" + s.Taskbar + " rect=" + s.Bar.Left + "," + s.Bar.Top + "," + s.Bar.Right + "," + s.Bar.Bottom + " escala=" + s.Scale.ToString("0.00", c));
+            sb.AppendLine("inicioIzq=" + s.StartLeft + " limiteIzq=" + s.LeftLimit + " bandejaIzq=" + s.TrayLeft);
+            sb.AppendLine("temaClaro=" + s.Light + " pantallaCompleta=" + s.Fullscreen);
+            File.WriteAllText(path, sb.ToString());
+        }
+    }
+}
