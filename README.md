@@ -81,7 +81,7 @@ Todo se comprobó en un solo equipo: portátil con Windows 11 Pro (build 26300),
 
 **Sin probar:**
 
-- El clic, el menú del clic derecho y el aviso emergente.
+- El clic, el menú del clic derecho (incluidas las casillas para elegir indicadores) y el aviso emergente.
 - Que se oculte con aplicaciones a pantalla completa.
 - Que se recupere si se reinicia el Explorador de Windows.
 - Que arranque de verdad tras reiniciar el equipo, y `Desinstalar.cmd`.

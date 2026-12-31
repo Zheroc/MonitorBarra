@@ -59,6 +59,15 @@ La interfaz es WPF construido por código, sin XAML, para que todo el programa s
 - `Palette` elige colores según el tema de la barra (claro u oscuro), leído del registro. El panel es azulado y más claro que la barra; las medidas (radio, borde, márgenes) son las mismas que usa el widget hermano MonitorIA para que los dos grupos queden alineados.
 - Las posiciones que da Windows están en píxeles físicos y WPF trabaja en unidades independientes de la escala; `Overlay.Place` divide por el factor de escala de la pantalla (1,25 al 125 %).
 
+## 5. Recordar qué quiere ver el usuario
+
+El menú del clic derecho tiene una casilla por indicador. `Overlay.AddPicks` las genera recorriendo la matriz de columnas, así que una columna nueva aparece en el menú sin escribir nada más.
+
+- **Dos condiciones distintas.** Que una columna se pinte depende de dos cosas que no deben mezclarse: que haya dato (`Column.Active`, lo decide el programa: sin NVIDIA no hay GPU) y que el usuario la quiera (que no esté en la lista de ocultas).
+- **Dónde se guarda.** `Prefs` escribe los nombres de las columnas ocultas, separados por comas, en `HKCU\Software\MonitorBarra`. Es el registro del propio usuario: no hace falta ser administrador y `Desinstalar.cmd` lo borra.
+- **No dejar al usuario sin salida.** Si se desmarcaran todas las casillas, el widget desaparecería y con él el único sitio donde hacer clic derecho para recuperarlo. `LockLastPick` impide desmarcar la última, y `Place` muestra todo si lo guardado no dejara nada visible.
+- **Efecto inmediato.** Al pulsar una casilla se recoloca la ventana con la última lectura, sin esperar al siguiente segundo.
+
 ## Cómo añadir una columna
 
 Ejemplo: mostrar el porcentaje de batería.
@@ -68,5 +77,7 @@ Ejemplo: mostrar el porcentaje de batería.
 3. **Columna.** En `Overlay`, declara `readonly Column cBatPct = new Column("BAT %");` y añádela a la matriz `cols`. El orden de la matriz es el orden en pantalla, y las del final son las primeras en desaparecer si falta sitio.
 4. **Valor.** En `Overlay.Update`, llama a `cBatPct.Set(texto, fracción, nivel, palette)` y pon `cBatPct.Active` a `false` cuando el dato no exista.
 5. **Detalle.** Si quieres, añádelo también a `BuildTip`.
+
+La casilla del menú para mostrarla u ocultarla se crea sola.
 
 Recuerda que el código se compila como C# 5: sin `$"..."`, sin `?.` y sin `out var`.

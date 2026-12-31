@@ -1,6 +1,6 @@
 # Cómo se hizo con IA
 
-Este documento cuenta cómo se construyó MonitorBarra en una sola sesión con un asistente de IA (Claude, en la aplicación de escritorio Claude Code), incluidos los errores del asistente. Sirve como caso de estudio: qué se le puede delegar a una IA, cómo se comprueba lo que entrega y dónde sigue haciendo falta el criterio de una persona.
+Este documento cuenta cómo se construyó MonitorBarra con un asistente de IA (Claude, en la aplicación de escritorio Claude Code), incluidos los errores del asistente. La primera versión salió de una sola sesión; los cambios posteriores (apartados 9 y 10) llegaron días después. Sirve como caso de estudio: qué se le puede delegar a una IA, cómo se comprueba lo que entrega y dónde sigue haciendo falta el criterio de una persona.
 
 Quien dirigió la sesión no escribió ni una línea de código: pidió, aprobó y decidió.
 
@@ -99,6 +99,19 @@ Ninguno permitía atacar el equipo desde fuera: todos exigen que alguien pueda y
 
 El primero se comprobó con una prueba: se dejó un archivo falso llamado `nvml.dll` junto al ejecutable. La versión publicada intentó cargarlo y se quedó sin datos de GPU; la corregida lo ignoró y leyó la GPU con normalidad.
 
+### 10. Dos sesiones de IA en la misma carpeta
+
+La elección de indicadores desde el menú se pidió en la sesión que había creado el widget. Al ir a editar el código, la sesión se encontró con que el archivo ya no era el que conocía: otra sesión de IA, abierta para un widget hermano, había escrito esa misma función en la misma carpeta y la tenía a medias, sin confirmar.
+
+Lo que pasó, en orden:
+
+1. La primera sesión creó una rama nueva antes de editar, como hacía siempre. Como las dos comparten carpeta, eso cambió de rama también a la otra sin que lo supiera.
+2. Su edición automática se detuvo sola: buscaba un texto exacto que ya no estaba. No llegó a escribir nada.
+3. Al investigar encontró un commit que no era suyo, hecho segundos antes. Deshizo el cambio de rama, no tocó los archivos y preguntó a la persona quién debía terminar.
+4. Mientras tanto, la otra sesión confirmó su trabajo, lo instaló y lo publicó.
+
+No se perdió nada, en parte por suerte: si la edición hubiera sustituido el archivo entero en lugar de buscar fragmentos, habría borrado el trabajo de la otra sesión sin dejar rastro.
+
 ## Qué enseña este caso
 
 1. **«Funciona» no es «está terminado».** La primera versión superaba cualquier comprobación visual. El defecto solo apareció al medir algo que nadie había pedido medir. Pide siempre al asistente que mida lo que importa del resultado (aquí, su propio consumo).
@@ -116,6 +129,8 @@ El primero se comprobó con una prueba: se dejó un archivo falso llamado `nvml.
 7. **Los cambios permanentes los aprueba una persona.** Instalar, arrancar con Windows y publicar son decisiones, no tareas.
 
 8. **La seguridad hay que pedirla, y antes de publicar.** El asistente entregó código que funcionaba y lo documentó con cuidado, pero no revisó su seguridad hasta que se lo pidieron, con el repositorio ya público. Una pregunta directa («¿qué vías de ataque tiene esto?») encontró en minutos tres descuidos que llevaban ahí desde la primera versión.
+
+9. **Una carpeta, una sesión.** Dos asistentes trabajando sobre los mismos archivos no se ven entre sí: cada uno cree que el código es como lo dejó. Si necesitas dos a la vez, dales carpetas separadas (o ramas en copias de trabajo distintas) y une el resultado después. Y cuando un asistente encuentre cambios que no reconoce, lo correcto es lo que aquí se hizo tarde: parar y preguntar, no «arreglarlo».
 
 ## Dónde mirar en el código
 

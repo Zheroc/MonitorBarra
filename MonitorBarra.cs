@@ -23,6 +23,7 @@
 //   Snapshot     Una lectura: valores de los sensores + geometría de la barra.
 //   Sensors      Lee CPU, RAM, GPU y batería.
 //   BarLocator   Encuentra la barra de tareas y la posición del botón Inicio.
+//   Prefs        Qué indicadores ha ocultado el usuario desde el menú (en el registro).
 //   Autostart    Entrada "Iniciar con Windows" del registro.
 //   Palette, Column, Overlay   La interfaz (WPF construido por código, sin XAML).
 //   App          Hilo de fondo que lee y ventana que pinta.
@@ -480,6 +481,8 @@ namespace MonitorBarra
     {
         public const double Width = 44, BarWidth = 28;
         public readonly StackPanel Root;
+        // El texto de la etiqueta hace también de identificador en las preferencias guardadas:
+        // si se cambia, ese indicador vuelve a mostrarse a quien lo tuviera oculto.
         public readonly string Name;
         public bool Active = true;
         readonly TextBlock label, value;
@@ -594,10 +597,6 @@ namespace MonitorBarra
             foreach (Column c in cols) c.Paint(palette);
         }
 
-        // [IA-REVISAR] El menú, el clic y el aviso emergente no se han probado nunca: durante el
-        // desarrollo nadie movió el ratón sobre el widget. En una ventana que no toma el foco
-        // (WS_EX_NOACTIVATE) los menús de WPF pueden no cerrarse al hacer clic fuera; el
-        // SetForegroundWindow de arriba intenta evitarlo.
         /// <summary>Una casilla por indicador. El menú no se cierra al pulsarlas, para cambiar varias seguidas.</summary>
         void AddPicks(ContextMenu menu)
         {
@@ -628,6 +627,11 @@ namespace MonitorBarra
             foreach (MenuItem m in picks) m.IsEnabled = !(m.IsChecked && n == 1 && m.Tag != cBat);
         }
 
+        // [IA-REVISAR] El menú (incluidas las casillas de indicadores), el clic y el aviso emergente
+        // no se han probado nunca con el ratón. El único intento, con un clic derecho simulado por
+        // programa, no sirvió: la pantalla estaba bloqueada. En una ventana que no toma el foco
+        // (WS_EX_NOACTIVATE) los menús de WPF pueden no cerrarse al hacer clic fuera; el
+        // SetForegroundWindow del constructor intenta evitarlo.
         ContextMenu BuildMenu()
         {
             ContextMenu menu = new ContextMenu();
