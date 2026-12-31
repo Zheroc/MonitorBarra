@@ -20,6 +20,7 @@ La solución habitual es reafirmar la posición con un temporizador, y parpadea.
 
 Tiene dos consecuencias que el código asume:
 
+- La regla tiene una excepción. Cuando el widget toma el foco (lo hace él mismo al abrir su menú), Windows sube la barra y la deja por delante. `Overlay.StayAboveTaskbar` lo comprueba en cada lectura y, si ha pasado, recoloca la ventana justo delante de la barra.
 - Si el Explorador se reinicia, la barra se destruye y Windows destruye también la ventana del widget. `App.Apply` detecta que la barra ha cambiado y crea otra ventana.
 - Una ventana con dueño en otro proceso comparte con él la cola de entrada. Si el hilo de la ventana se bloqueara, la barra podría dejar de responder. Por eso ninguna lectura se hace en ese hilo.
 

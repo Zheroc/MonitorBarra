@@ -98,6 +98,8 @@ namespace MonitorBarra
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int idx);
         [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] public static extern IntPtr SetWindowLongPtr(IntPtr h, int idx, IntPtr v);
+        [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
+        [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
 
         [DllImport("kernel32.dll")] public static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX m);
         [DllImport("kernel32.dll")] public static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
@@ -560,10 +562,13 @@ namespace MonitorBarra
             // encima de ella. La alternativa habitual, reafirmar "siempre visible" con un
             // temporizador, parpadea cada vez que se pulsa la barra.
             //
-            // [IA-REVISAR] Se comprobó que la ventana queda por encima de la barra. NO se comprobó
-            // lo que el diseño da por hecho: que Windows la retire junto con la barra cuando una
-            // aplicación pasa a pantalla completa. Por si no lo hace, Program.UserState() la
-            // oculta también por su cuenta; esa segunda vía tampoco se ha probado.
+            // Esa regla tiene una excepción que obligó a añadir StayAboveTaskbar (más abajo).
+            //
+            // [IA-REVISAR] El diseño da por hecho que Windows retira la ventana junto con la barra
+            // cuando una aplicación pasa a pantalla completa; eso no se ha comprobado. La segunda
+            // vía, ocultarla cuando Program.UserState() avisa, se vio funcionar una vez (con la capa
+            // de control de pantalla del asistente, que ocupa toda la pantalla), pero no con un
+            // vídeo ni con un juego.
             new WindowInteropHelper(this).Owner = taskbar;
 
             cols = new Column[] { cCpu, cRam, cGpu, cVram, cTemp, cW, cBat };
@@ -627,14 +632,23 @@ namespace MonitorBarra
             foreach (MenuItem m in picks) m.IsEnabled = !(m.IsChecked && n == 1 && m.Tag != cBat);
         }
 
-        // [IA-REVISAR] El menú (incluidas las casillas de indicadores), el clic y el aviso emergente
-        // no se han probado nunca con el ratón. El único intento, con un clic derecho simulado por
-        // programa, no sirvió: la pantalla estaba bloqueada. En una ventana que no toma el foco
-        // (WS_EX_NOACTIVATE) los menús de WPF pueden no cerrarse al hacer clic fuera; el
-        // SetForegroundWindow del constructor intenta evitarlo.
+        // [LECCIÓN] El menú estuvo una semana publicado sin que nadie hiciera clic derecho. La
+        // primera prueba con ratón real confirmó que abre, que las casillas funcionan, que la
+        // elección se guarda y sobrevive a un reinicio, y que se cierra con Escape o con un clic
+        // fuera. Además destapó dos fallos que ninguna
+        // lectura del código había visto, los dos con la misma causa: al abrir el menú, la barra de
+        // tareas pasaba por delante del widget y tapaba también el final del menú (ver
+        // StayAboveTaskbar).
+        //
+        // [IA-REVISAR] Siguen sin probarse el clic izquierdo, el aviso emergente y las opciones
+        // "Iniciar con Windows" y "Cerrar el widget" del menú.
         ContextMenu BuildMenu()
         {
-            ContextMenu menu = new ContextMenu();
+            // El menú se abre junto al ratón, 6 px más arriba, y se dibuja por encima de la barra
+            // de tareas (tapa parte del widget mientras está abierto). Anclarlo por encima del
+            // panel con ContextMenuService quedaría más limpio, pero esa variante no se pudo
+            // probar con ratón real, así que se deja la que sí se comprobó.
+            ContextMenu menu = new ContextMenu { Placement = PlacementMode.Top, VerticalOffset = -6 };
             AddPicks(menu);
             menu.Items.Add(new Separator());
             MenuItem task = new MenuItem { Header = "Abrir el Administrador de tareas" };
@@ -743,6 +757,36 @@ namespace MonitorBarra
             if (Math.Abs(Left - left) > 0.1) Left = left;
             if (Math.Abs(Top - top) > 0.1) Top = top;
             if (!IsVisible) Show();
+            StayAboveTaskbar();
+        }
+
+        /// <summary>Si la barra de tareas ha quedado por encima de la ventana, la vuelve a colocar
+        /// justo delante de ella.</summary>
+        // [LECCIÓN] La regla "una ventana con dueño queda siempre por encima de su dueño" resultó
+        // no ser toda la verdad. Cuando el widget toma el foco (lo hace él mismo al abrir el menú),
+        // Windows sube la barra de tareas y la deja por delante: el widget seguía ahí, pero tapado,
+        // y no volvía. Se descubrió al probar el menú con ratón real; antes solo se había
+        // comprobado el orden de las ventanas en reposo. Ahora se revisa en cada lectura.
+        void StayAboveTaskbar()
+        {
+            const uint GW_HWNDPREV = 3, SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10;
+            if (hwnd == IntPtr.Zero || !IsVisible) return;
+
+            // ¿Está la barra entre las ventanas que tenemos por delante?
+            bool barAbove = false;
+            IntPtr w = hwnd;
+            for (int i = 0; i < 200 && !barAbove; i++)
+            {
+                w = Native.GetWindow(w, GW_HWNDPREV);
+                if (w == IntPtr.Zero) break;
+                barAbove = w == OwnerHandle;
+            }
+            if (!barAbove) return;
+
+            // Se inserta detrás de la ventana que la barra tiene justo delante, es decir, entre
+            // ambas. Si la barra es la primera de todas, HWND_TOP (cero) nos pone los primeros.
+            IntPtr justAboveBar = Native.GetWindow(OwnerHandle, GW_HWNDPREV);
+            Native.SetWindowPos(hwnd, justAboveBar, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
 
         static int Level(double v, double warn, double crit)

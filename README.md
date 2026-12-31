@@ -76,13 +76,16 @@ Todo se comprobó en un solo equipo: portátil con Windows 11 Pro (build 26300),
 | Uso, temperatura y vatios de la GPU | Comparados con `nvidia-smi` |
 | Memoria RAM | Comparada con la que informa el sistema (9,3 frente a 9,7 GB, leídas con segundos de diferencia) |
 | Se pausa con la sesión bloqueada | 16 ms de CPU en 10 s durante el bloqueo |
+| Menú del clic derecho: se abre, las casillas muestran y ocultan indicadores al instante, la elección se guarda y sobrevive a un reinicio, y se cierra con Escape o con un clic fuera | Ratón real (control de escritorio) y capturas de pantalla |
+| Sigue por delante de la barra después de tomar el foco | Orden de las ventanas y captura, tras corregir un fallo que lo dejaba tapado |
+| Se oculta cuando algo ocupa la pantalla completa | Visto una vez, con la capa de control de pantalla del asistente |
 | El instalador copia, registra el arranque y lanza | Leyendo el registro y la ruta del proceso |
 | Consumo propio | ≈0,15 % de CPU total (328 ms en 15 s, 16 hilos) y entre 78 y 100 MB de RAM |
 
 **Sin probar:**
 
-- El clic, el menú del clic derecho (incluidas las casillas para elegir indicadores) y el aviso emergente.
-- Que se oculte con aplicaciones a pantalla completa.
+- El clic izquierdo (abrir el Administrador de tareas), el aviso emergente y las opciones «Iniciar con Windows» y «Cerrar el widget» del menú.
+- Que se oculte con un vídeo o un juego a pantalla completa.
 - Que se recupere si se reinicia el Explorador de Windows.
 - Que arranque de verdad tras reiniciar el equipo, y `Desinstalar.cmd`.
 - La columna BAT W (el equipo estuvo siempre enchufado) y el % de CPU frente al Administrador de tareas.

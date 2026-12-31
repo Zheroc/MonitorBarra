@@ -112,6 +112,19 @@ Lo que pasó, en orden:
 
 No se perdió nada, en parte por suerte: si la edición hubiera sustituido el archivo entero en lugar de buscar fragmentos, habría borrado el trabajo de la otra sesión sin dejar rastro.
 
+### 11. La primera prueba real del menú
+
+El menú del clic derecho llevaba una semana publicado, y con casillas nuevas, sin que nadie hubiera hecho clic derecho. Probarlo costó cuatro intentos, y cada tropiezo enseñó algo:
+
+1. **Clic simulado con mensajes de ventana.** No abrió nada. La primera vez no significaba nada (la pantalla estaba bloqueada); la segunda, tampoco: el programa ignora esos mensajes si el cursor real no está encima. Una prueba que falla no siempre dice algo sobre lo probado.
+2. **Control real del ratón.** La herramienta que lo permite cubre la pantalla con una capa propia, y el widget, que se oculta cuando algo ocupa toda la pantalla, se ocultó. De rebote quedó comprobada esa función, que tampoco se había probado nunca. Para seguir hubo que arrancar el widget en su modo de pruebas.
+3. **El menú se abrió, y el widget desapareció.** El orden de las ventanas mostraba la barra de tareas por delante del widget y de su menú. La regla en la que se apoyaba todo el diseño («una ventana con dueño queda siempre por encima de su dueño») tiene una excepción cuando la ventana toma el foco, y solo se había comprobado en reposo. Se corrigió con `StayAboveTaskbar`.
+4. **El instrumento también engañaba.** Las capturas de la herramienta de control seguían mostrando el widget oculto y el menú cortado después del arreglo. No eran fieles: la herramienta recompone la imagen ventana a ventana. Una captura directa de la pantalla mostró que todo estaba bien. Antes de descubrirlo, el asistente ya había cambiado la posición del menú para corregir un corte que en realidad venía del fallo anterior. Un intento posterior de afinar esa posición no pudo probarse con el ratón, y se retiró para dejar la variante comprobada.
+
+Con el ratón real quedó comprobado que el menú se abre, que las casillas muestran y ocultan indicadores al instante, que la elección se guarda y sobrevive a un reinicio, y que el menú se cierra con Escape o con un clic fuera.
+
+La prueba tuvo además un efecto secundario: la herramienta de control minimizó las demás ventanas, entre ellas la del widget hermano, que al no tener botón en la barra quedó como una pestaña en una esquina. Hubo que restaurarla a mano.
+
 ## Qué enseña este caso
 
 1. **«Funciona» no es «está terminado».** La primera versión superaba cualquier comprobación visual. El defecto solo apareció al medir algo que nadie había pedido medir. Pide siempre al asistente que mida lo que importa del resultado (aquí, su propio consumo).
@@ -131,6 +144,8 @@ No se perdió nada, en parte por suerte: si la edición hubiera sustituido el ar
 8. **La seguridad hay que pedirla, y antes de publicar.** El asistente entregó código que funcionaba y lo documentó con cuidado, pero no revisó su seguridad hasta que se lo pidieron, con el repositorio ya público. Una pregunta directa («¿qué vías de ataque tiene esto?») encontró en minutos tres descuidos que llevaban ahí desde la primera versión.
 
 9. **Una carpeta, una sesión.** Dos asistentes trabajando sobre los mismos archivos no se ven entre sí: cada uno cree que el código es como lo dejó. Si necesitas dos a la vez, dales carpetas separadas (o ramas en copias de trabajo distintas) y une el resultado después. Y cuando un asistente encuentre cambios que no reconoce, lo correcto es lo que aquí se hizo tarde: parar y preguntar, no «arreglarlo».
+
+10. **Desconfía también del instrumento.** Dos de los cuatro intentos de prueba fallaron por la herramienta, no por el programa, y una captura infiel estuvo a punto de justificar un cambio innecesario. Cuando una comprobación contradice lo esperado, verifica primero con qué estás mirando; y un cambio que no has podido probar no debe quedarse solo porque «parece mejor».
 
 ## Dónde mirar en el código
 
