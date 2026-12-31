@@ -45,6 +45,15 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using Microsoft.Win32;
 
+// [LECCIÓN] Añadido en una revisión de seguridad hecha DESPUÉS de publicar el código. Windows
+// busca las DLL que se piden solo por su nombre empezando por la carpeta del propio programa, y
+// este se instala en una carpeta donde cualquier programa del usuario puede escribir. Un
+// "nvml.dll" o un "powrprof.dll" falsos dejados ahí se habrían cargado en cada inicio de sesión.
+// Con este atributo todas las DLL del archivo se buscan únicamente en System32.
+// Consecuencia: con drivers de NVIDIA antiguos, que no instalan nvml.dll en System32, las
+// columnas de GPU no aparecen.
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+
 namespace MonitorBarra
 {
     // ---------------------------------------------------------------- Win32
@@ -575,7 +584,9 @@ namespace MonitorBarra
 
         static void OpenTaskManager()
         {
-            try { Process.Start("taskmgr.exe"); } catch { }
+            // Ruta completa: por el nombre a secas, Windows podría ejecutar otro "taskmgr.exe"
+            // que estuviera en la carpeta actual o en el PATH.
+            try { Process.Start(Path.Combine(Environment.SystemDirectory, "taskmgr.exe")); } catch { }
         }
 
         void PaintRoot()

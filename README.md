@@ -98,6 +98,27 @@ Todo se comprobó en un solo equipo: portátil con Windows 11 Pro (build 26300),
 - **Vatios totales.** Windows solo los da funcionando con batería.
 - **Un monitor.** Solo se muestra en la barra de la pantalla principal.
 
+## Seguridad
+
+Qué hace y qué no hace el programa:
+
+- **No usa la red.** No hay ninguna llamada a Internet: ni telemetría, ni actualizaciones, ni descargas.
+- **No pide permisos de administrador.** Todo se ejecuta con los permisos de tu usuario.
+- **Solo lee.** Consulta sensores del sistema y la posición de la barra de tareas. Lo único que escribe es la entrada de arranque de tu usuario (opción «Iniciar con Windows» o el instalador) y, en los modos de diagnóstico, el archivo de salida que tú indiques.
+- **No se distribuye ningún ejecutable.** Se compila en tu equipo desde un único archivo de código que puedes leer antes.
+
+Medidas tomadas tras una revisión posterior a la publicación:
+
+- Las DLL del sistema y de NVIDIA se cargan solo desde `System32`, no desde la carpeta del programa.
+- El Administrador de tareas y las herramientas que usa el instalador se llaman por su ruta completa.
+
+Lo que conviene saber:
+
+- `Instalar.cmd` ejecuta `compilar.ps1` con `-ExecutionPolicy Bypass`. Afecta solo a esa ejecución y a ese archivo; no cambia la configuración de PowerShell.
+- El programa se instala en una carpeta de tu usuario. Cualquier otro programa que se ejecute con tu usuario podría sustituirlo, igual que podría añadir su propia entrada de arranque: no protege frente a un equipo ya comprometido.
+- Si descargas una copia de este proyecto desde otro sitio y trae un `MonitorBarra.exe` ya compilado, el instalador lo usará tal cual. Bórralo para que se compile desde el código.
+- Esta revisión la hizo el mismo asistente de IA que escribió el código. No es una auditoría independiente.
+
 ## Material formativo
 
 - [docs/COMO-FUNCIONA.md](docs/COMO-FUNCIONA.md): las ideas técnicas del widget y cómo añadir una columna.

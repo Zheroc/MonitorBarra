@@ -85,6 +85,20 @@ Instalado, el widget gasta alrededor del 0,15 % de la CPU total del equipo.
 
 El asistente dejó el widget funcionando, pero **no lo instaló por su cuenta**: registrar un programa en el arranque de Windows es un cambio permanente, así que preguntó y esperó a la aprobación. Lo mismo con este repositorio: lo preparó en local y dejó la publicación como un paso aparte.
 
+### 9. La revisión de seguridad llegó después de publicar
+
+Con el repositorio ya público, quien dirigía la sesión pidió confirmar que no contenía información sensible ni vías de ataque. La revisión no encontró datos personales ni secretos, pero sí tres descuidos del código original:
+
+| Descuido | Riesgo | Arreglo |
+|---|---|---|
+| `nvml.dll` y `powrprof.dll` se pedían solo por su nombre | Windows busca primero en la carpeta del programa, que es escribible por el usuario: una DLL falsa dejada ahí se cargaría en cada inicio de sesión | Buscar las DLL únicamente en `System32` |
+| `taskmgr.exe` se lanzaba por su nombre | Podría ejecutarse otro archivo con ese nombre | Ruta completa |
+| El instalador llamaba a `powershell`, `reg`, `taskkill` y `timeout` por su nombre | `cmd` ejecuta antes un archivo con ese nombre que esté en la carpeta actual | Rutas completas |
+
+Ninguno permitía atacar el equipo desde fuera: todos exigen que alguien pueda ya escribir archivos en él. Aun así, son los descuidos clásicos que facilitan que un programa malicioso se quede instalado, y el asistente los escribió sin avisar de ellos.
+
+El primero se comprobó con una prueba: se dejó un archivo falso llamado `nvml.dll` junto al ejecutable. La versión publicada intentó cargarlo y se quedó sin datos de GPU; la corregida lo ignoró y leyó la GPU con normalidad.
+
 ## Qué enseña este caso
 
 1. **«Funciona» no es «está terminado».** La primera versión superaba cualquier comprobación visual. El defecto solo apareció al medir algo que nadie había pedido medir. Pide siempre al asistente que mida lo que importa del resultado (aquí, su propio consumo).
@@ -101,13 +115,15 @@ El asistente dejó el widget funcionando, pero **no lo instaló por su cuenta**:
 
 7. **Los cambios permanentes los aprueba una persona.** Instalar, arrancar con Windows y publicar son decisiones, no tareas.
 
+8. **La seguridad hay que pedirla, y antes de publicar.** El asistente entregó código que funcionaba y lo documentó con cuidado, pero no revisó su seguridad hasta que se lo pidieron, con el repositorio ya público. Una pregunta directa («¿qué vías de ataque tiene esto?») encontró en minutos tres descuidos que llevaban ahí desde la primera versión.
+
 ## Dónde mirar en el código
 
 Las etiquetas de [`MonitorBarra.cs`](../MonitorBarra.cs) enlazan esta historia con el código:
 
 | Etiqueta | Qué marca | Dónde aparece |
 |---|---|---|
-| `[LECCIÓN]` | Una decisión que salió de medir o de corregir un error | Interop COM, `Sensors.ReadCpu`, `BarLocator`, `App.OnStartup`, `App.Loop`, `Program.Bench` |
+| `[LECCIÓN]` | Una decisión que salió de medir o de corregir un error | Atributo de carga de DLL (antes del espacio de nombres), interop COM, `Sensors.ReadCpu`, `BarLocator`, `App.OnStartup`, `App.Loop`, `Program.Bench` |
 | `[IA-REVISAR]` | Código que merece desconfianza: no documentado, escrito de memoria o sin probar | `SYSTEM_BATTERY_STATE`, NVML, interop COM, `BarLocator.Query`, `Overlay` (ventana con dueño y menú), `App.Apply` |
 
 ## Ejercicios
