@@ -56,7 +56,8 @@ Además, `SHQueryUserNotificationState` dice si la sesión está bloqueada (el w
 La interfaz es WPF construido por código, sin XAML, para que todo el programa sea un único archivo compilable con el `csc.exe` que trae Windows.
 
 - La ventana es transparente (`AllowsTransparency`). Solo se ve el panel que agrupa los indicadores: un rectángulo redondeado, translúcido y con borde. Las zonas totalmente transparentes dejan pasar los clics a la barra; el panel, al tener color, los recibe.
-- Cada métrica es una `Column`: etiqueta, valor y barrita de nivel. Todas miden lo mismo de ancho, así que el ancho de la ventana es «número de columnas × 44» más el margen del panel.
+- Cada métrica es una `Column`: etiqueta, valor, barrita de nivel y su propio aviso emergente (un título y una tabla de concepto y valor). Todas miden 50 de ancho, así que el ancho de la ventana es «número de columnas × 50» más el margen del panel.
+- La estructura y las medidas de `Column` son deliberadamente las mismas que en el widget hermano MonitorIA. No basta con que las medidas «equivalgan»: con una estructura distinta, el redondeo a píxeles dejaba el texto de un widget un píxel por debajo del otro.
 - `Palette` elige colores según el tema de la barra (claro u oscuro), leído del registro. El panel es azulado y más claro que la barra; las medidas (radio, borde, márgenes) son las mismas que usa el widget hermano MonitorIA para que los dos grupos queden alineados.
 - Las posiciones que da Windows están en píxeles físicos y WPF trabaja en unidades independientes de la escala; `Overlay.Place` divide por el factor de escala de la pantalla (1,25 al 125 %).
 
@@ -77,7 +78,7 @@ Ejemplo: mostrar el porcentaje de batería.
 2. **Lectura.** Rellénalo en `Sensors.Fill`. Debe ser rápido: se ejecuta cada segundo. Mide su coste con `--bench`.
 3. **Columna.** En `Overlay`, declara `readonly Column cBatPct = new Column("BAT %");` y añádela a la matriz `cols`. El orden de la matriz es el orden en pantalla, y las del final son las primeras en desaparecer si falta sitio.
 4. **Valor.** En `Overlay.Update`, llama a `cBatPct.Set(texto, fracción, nivel, palette)` y pon `cBatPct.Active` a `false` cuando el dato no exista.
-5. **Detalle.** Si quieres, añádelo también a `BuildTip`.
+5. **Detalle.** En el mismo sitio, llama a `cBatPct.SetTip("Título", "Concepto", "valor", …)` para rellenar su aviso emergente. Revísalo con `--avisos`.
 
 La casilla del menú para mostrarla u ocultarla se crea sola.
 

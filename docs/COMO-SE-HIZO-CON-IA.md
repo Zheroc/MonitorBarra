@@ -125,6 +125,14 @@ Con el ratón real quedó comprobado que el menú se abre, que las casillas mues
 
 La prueba tuvo además un efecto secundario: la herramienta de control minimizó las demás ventanas, entre ellas la del widget hermano, que al no tener botón en la barra quedó como una pestaña en una esquina. Hubo que restaurarla a mano. Más tarde le ocurrió lo mismo a MonitorBarra, y desde entonces los dos widgets se restauran solos.
 
+### 12. «Parece alineado» no es una medida
+
+Con los dos widgets ya juntos en la barra, se pidió comprobar que estaban alineados. A simple vista lo estaban: misma altura de panel, mismos márgenes, mismas fuentes. El asistente no se quedó en la captura: recorrió la imagen fila a fila y encontró que el texto y las barritas de MonitorBarra estaban un píxel por debajo de los de MonitorIA.
+
+La causa no estaba en ninguna medida, que eran las mismas, sino en la estructura: un widget centraba el contenido directamente y el otro dentro de un borde con margen, y el redondeo a píxeles los separaba. Se corrigió copiando la estructura, no ajustando un número a ojo, y se volvió a medir: las tres franjas de contenido coinciden fila por fila.
+
+De paso se igualaron el ancho de columna y el de la barrita, y cada indicador pasó a tener su propio aviso emergente, como en el widget hermano. Para revisar esos avisos sin mover el ratón se añadió un modo de diagnóstico (`--avisos`) que los dibuja en una imagen.
+
 ## Qué enseña este caso
 
 1. **«Funciona» no es «está terminado».** La primera versión superaba cualquier comprobación visual. El defecto solo apareció al medir algo que nadie había pedido medir. Pide siempre al asistente que mida lo que importa del resultado (aquí, su propio consumo).

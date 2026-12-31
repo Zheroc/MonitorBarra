@@ -45,6 +45,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 
 // [LECCIÓN] Añadido en una revisión de seguridad hecha DESPUÉS de publicar el código. Windows
@@ -452,7 +453,9 @@ namespace MonitorBarra
         public Brush Text, Track, Normal, Warn, Crit;
         // Fondo y borde del panel que agrupa los indicadores. Es más claro que la barra de tareas
         // y de tono azulado, para distinguirlo del panel blanco del widget hermano MonitorIA.
-        public Brush Group, GroupHover, Edge;
+        public Brush Group, Edge;
+        // Resaltado de la columna que tiene el ratón encima.
+        public Brush Hover;
 
         public static Palette For(bool light)
         {
@@ -460,13 +463,13 @@ namespace MonitorBarra
             if (light)
             {
                 p.Text = B(0xFF, 0x1B, 0x1B, 0x1B); p.Track = B(0x26, 0x00, 0x00, 0x00);
-                p.Group = B(0xE6, 0xE8, 0xF2, 0xFF); p.GroupHover = B(0xF2, 0xD8, 0xE9, 0xFF); p.Edge = B(0x59, 0x00, 0x5F, 0xB8);
+                p.Group = B(0xE6, 0xE8, 0xF2, 0xFF); p.Edge = B(0x59, 0x00, 0x5F, 0xB8); p.Hover = B(0x12, 0x00, 0x00, 0x00);
                 p.Normal = B(0xFF, 0x00, 0x5F, 0xB8); p.Warn = B(0xFF, 0xB3, 0x6B, 0x00); p.Crit = B(0xFF, 0xC4, 0x2B, 0x1C);
             }
             else
             {
                 p.Text = B(0xFF, 0xFF, 0xFF, 0xFF); p.Track = B(0x30, 0xFF, 0xFF, 0xFF);
-                p.Group = B(0x30, 0x60, 0xCD, 0xFF); p.GroupHover = B(0x48, 0x60, 0xCD, 0xFF); p.Edge = B(0x66, 0x60, 0xCD, 0xFF);
+                p.Group = B(0x30, 0x60, 0xCD, 0xFF); p.Edge = B(0x66, 0x60, 0xCD, 0xFF); p.Hover = B(0x16, 0xFF, 0xFF, 0xFF);
                 p.Normal = B(0xFF, 0x60, 0xCD, 0xFF); p.Warn = B(0xFF, 0xFF, 0xC8, 0x3D); p.Crit = B(0xFF, 0xFF, 0x7B, 0x72);
             }
             return p;
@@ -480,34 +483,62 @@ namespace MonitorBarra
         }
     }
 
-    /// <summary>Una métrica: etiqueta, valor y una barrita de nivel.</summary>
+    /// <summary>Una métrica: etiqueta, valor, barrita de nivel y su propio aviso emergente.</summary>
+    // [LECCIÓN] La estructura y las medidas de esta clase son, a propósito, las mismas que las de la
+    // columna del widget hermano MonitorIA. Con medidas "equivalentes" pero una estructura distinta
+    // (aquí se centraba el contenido directamente; allí, dentro de un borde con margen), el
+    // redondeo a píxeles dejaba el texto de un widget un píxel por debajo del otro. Se vio al
+    // medir una captura fila a fila; a simple vista parecían alineados.
     sealed class Column
     {
-        public const double Width = 44, BarWidth = 28;
-        public readonly StackPanel Root;
+        public const double Width = 50, BarWidth = 30;
+        // Alfa 1/255: invisible, pero hace que toda la columna reciba el ratón.
+        static readonly Brush Clear = new SolidColorBrush(Color.FromArgb(1, 128, 128, 128));
+        static readonly FontFamily Font = new FontFamily("Segoe UI Variable Text, Segoe UI");
+
+        public readonly Border Root;
         // El texto de la etiqueta hace también de identificador en las preferencias guardadas:
         // si se cambia, ese indicador vuelve a mostrarse a quien lo tuviera oculto.
         public readonly string Name;
         public bool Active = true;
-        readonly TextBlock label, value;
+        public readonly ToolTip Tip;
+        readonly TextBlock label, value, title;
+        readonly Grid rows = new Grid();
+        readonly List<TextBlock> rowName = new List<TextBlock>(), rowValue = new List<TextBlock>();
         readonly Border track, fill;
+        Palette palette = Palette.For(true);
+        bool hover;
         int level;
 
         public Column(string name)
         {
             Name = name;
-            FontFamily font = new FontFamily("Segoe UI Variable Text, Segoe UI");
-            label = new TextBlock { Text = name, FontFamily = font, FontSize = 9, Opacity = 0.66, HorizontalAlignment = HorizontalAlignment.Center };
-            value = new TextBlock { Text = "–", FontFamily = font, FontSize = 13, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, -1, 0, 0) };
+            label = new TextBlock { Text = name, FontFamily = Font, FontSize = 9, Opacity = 0.66, HorizontalAlignment = HorizontalAlignment.Center };
+            value = new TextBlock { Text = "–", FontFamily = Font, FontSize = 13, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, -1, 0, 0) };
             fill = new Border { Height = 3, Width = 0, CornerRadius = new CornerRadius(1.5), HorizontalAlignment = HorizontalAlignment.Left };
             track = new Border { Height = 3, Width = BarWidth, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 2, 0, 0), Child = fill };
-            Root = new StackPanel { Width = Width, VerticalAlignment = VerticalAlignment.Center };
-            Root.Children.Add(label);
-            Root.Children.Add(value);
-            Root.Children.Add(track);
+            StackPanel stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            stack.Children.Add(label);
+            stack.Children.Add(value);
+            stack.Children.Add(track);
+
+            // Aviso emergente: un título y una tabla de dos columnas (concepto, valor).
+            title = new TextBlock { FontFamily = Font, FontSize = 12, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
+            rows.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            rows.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            StackPanel tip = new StackPanel { Margin = new Thickness(4) };
+            tip.Children.Add(title);
+            tip.Children.Add(rows);
+            Tip = new ToolTip { Content = tip, Placement = PlacementMode.Top, VerticalOffset = -6 };
+
+            Root = new Border { Width = Width, CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 1, 0, 1), Child = stack, Background = Clear, Cursor = Cursors.Hand, ToolTip = Tip };
+            ToolTipService.SetInitialShowDelay(Root, 350);
+            ToolTipService.SetShowDuration(Root, 60000);
+            Root.MouseEnter += delegate { hover = true; Paint(palette); };
+            Root.MouseLeave += delegate { hover = false; Paint(palette); };
         }
 
-        /// <param name="lvl">0 normal, 1 aviso, 2 critico</param>
+        /// <param name="lvl">0 normal, 1 aviso, 2 crítico</param>
         public void Set(string text, double fraction, int lvl, Palette p)
         {
             value.Text = text;
@@ -517,8 +548,37 @@ namespace MonitorBarra
             Paint(p);
         }
 
+        /// <summary>Contenido del aviso emergente.</summary>
+        /// <param name="pairs">Filas como pares concepto, valor: "En uso", "11,2 GB", "Libre", "4,2 GB"…</param>
+        public void SetTip(string head, params string[] pairs)
+        {
+            title.Text = head;
+            int n = pairs.Length / 2;
+            while (rowName.Count < n)
+            {
+                int r = rowName.Count;
+                rows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                TextBlock a = new TextBlock { FontFamily = Font, FontSize = 12, Margin = new Thickness(0, 1, 0, 1) };
+                TextBlock b = new TextBlock { FontFamily = Font, FontSize = 12, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(16, 1, 0, 1) };
+                Grid.SetRow(a, r); Grid.SetColumn(a, 0);
+                Grid.SetRow(b, r); Grid.SetColumn(b, 1);
+                rows.Children.Add(a);
+                rows.Children.Add(b);
+                rowName.Add(a);
+                rowValue.Add(b);
+            }
+            for (int r = 0; r < rowName.Count; r++)
+            {
+                Visibility v = r < n ? Visibility.Visible : Visibility.Collapsed;
+                rowName[r].Visibility = rowValue[r].Visibility = v;
+                if (r < n) { rowName[r].Text = pairs[2 * r]; rowValue[r].Text = pairs[2 * r + 1]; }
+            }
+        }
+
         public void Paint(Palette p)
         {
+            palette = p;
+            Root.Background = hover ? p.Hover : Clear;
             label.Foreground = p.Text;
             value.Foreground = level == 2 ? p.Crit : (level == 1 ? p.Warn : p.Text);
             track.Background = p.Track;
@@ -532,7 +592,6 @@ namespace MonitorBarra
         const double Gap = 6, Pad = 5; // Pad: borde (1) + margen interior (4) del panel, a cada lado
 
         readonly Border root;
-        readonly TextBlock tipText;
         readonly Column cCpu = new Column("CPU"), cRam = new Column("RAM"), cGpu = new Column("GPU"),
                         cVram = new Column("VRAM"), cTemp = new Column("TEMP"), cW = new Column("GPU W"), cBat = new Column("BAT W");
         readonly Column[] cols;
@@ -540,7 +599,7 @@ namespace MonitorBarra
         readonly List<MenuItem> picks = new List<MenuItem>();
         Snapshot last;
         Palette palette = Palette.For(true);
-        bool light = true, hover;
+        bool light = true;
         IntPtr hwnd;
 
         public Overlay(IntPtr taskbar)
@@ -574,20 +633,13 @@ namespace MonitorBarra
             new WindowInteropHelper(this).Owner = taskbar;
 
             cols = new Column[] { cCpu, cRam, cGpu, cVram, cTemp, cW, cBat };
-            StackPanel row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            StackPanel row = new StackPanel { Orientation = Orientation.Horizontal };
             foreach (Column c in cols) row.Children.Add(c.Root);
 
             // El panel: mismas medidas que el de MonitorIA para que los dos grupos queden alineados.
-            root = new Border { CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1), Padding = new Thickness(Pad - 1, 0, Pad - 1, 0), Margin = new Thickness(0, 4, 0, 4), Child = row, Cursor = Cursors.Hand };
+            root = new Border { CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1), Padding = new Thickness(Pad - 1, 0, Pad - 1, 0), Margin = new Thickness(0, 4, 0, 4), Child = row };
             Content = root;
 
-            tipText = new TextBlock { FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"), FontSize = 12, LineHeight = 18 };
-            root.ToolTip = new ToolTip { Content = tipText, Placement = PlacementMode.Top, VerticalOffset = -6 };
-            ToolTipService.SetInitialShowDelay(root, 350);
-            ToolTipService.SetShowDuration(root, 60000);
-
-            root.MouseEnter += delegate { hover = true; PaintRoot(); };
-            root.MouseLeave += delegate { hover = false; PaintRoot(); };
             root.MouseLeftButtonUp += delegate { OpenTaskManager(); };
             // Con el foco en la ventana el menú se cierra solo al hacer clic fuera.
             root.PreviewMouseRightButtonDown += delegate { if (hwnd != IntPtr.Zero) Native.SetForegroundWindow(hwnd); };
@@ -677,11 +729,19 @@ namespace MonitorBarra
         void PaintRoot()
         {
             // El panel delimita el grupo y, al no ser transparente, recibe el ratón en toda su zona.
-            root.Background = hover ? palette.GroupHover : palette.Group;
+            root.Background = palette.Group;
             root.BorderBrush = palette.Edge;
         }
 
         public void Update(Snapshot s)
+        {
+            Fill(s);
+            last = s;
+            Place(s);
+        }
+
+        /// <summary>Pone en cada columna su valor y el contenido de su aviso emergente.</summary>
+        public void Fill(Snapshot s)
         {
             if (s.Light != light)
             {
@@ -691,7 +751,12 @@ namespace MonitorBarra
             }
 
             cCpu.Set(Pct(s.Cpu), s.Cpu / 100, Level(s.Cpu, 65, 85), palette);
+            cCpu.SetTip("Procesador", "En uso", Num(s.Cpu, " %"));
             cRam.Set(Pct(s.RamPct), s.RamPct / 100, Level(s.RamPct, 75, 90), palette);
+            cRam.SetTip("Memoria RAM",
+                "En uso", Gb(s.RamUsedGb) + " (" + Num(s.RamPct, " %") + ")",
+                "Libre", Gb(s.RamTotalGb - s.RamUsedGb),
+                "Total", Gb(s.RamTotalGb));
 
             cGpu.Active = cVram.Active = cTemp.Active = cW.Active = s.HasGpu;
             if (s.HasGpu)
@@ -701,15 +766,47 @@ namespace MonitorBarra
                 cVram.Set(double.IsNaN(s.VramUsedGb) ? "–" : s.VramUsedGb.ToString("0.0") + "G", vramPct / 100, Level(vramPct, 75, 90), palette);
                 cTemp.Set(Num(s.GpuTemp, "°"), s.GpuTemp / 95, Level(s.GpuTemp, 72, 83), palette);
                 cW.Set(Num(s.GpuW, "W"), s.GpuW / 80, 0, palette);
+
+                // El aviso de GPU resume toda la gráfica, para no perder esos datos si se ocultan
+                // las columnas de VRAM, temperatura o vatios.
+                string vram = double.IsNaN(s.VramUsedGb) ? "–" : Gb(s.VramUsedGb) + " de " + Gb(s.VramTotalGb);
+                string watts = double.IsNaN(s.GpuW) ? "–" : s.GpuW.ToString("0.0") + " W";
+                cGpu.SetTip("Gráfica " + s.GpuName, "En uso", Num(s.Gpu, " %"), "Memoria", vram, "Temperatura", Num(s.GpuTemp, " °C"), "Consumo", watts);
+                cVram.SetTip("Memoria de la gráfica", "En uso", vram + " (" + Num(vramPct, " %") + ")");
+                cTemp.SetTip("Temperatura de la gráfica", "Ahora", Num(s.GpuTemp, " °C"));
+                cW.SetTip("Consumo de la gráfica", "Ahora", watts);
             }
 
             // El consumo total del equipo solo se puede medir cuando funciona con batería.
             cBat.Active = s.HasBattery && s.OnBattery && !double.IsNaN(s.BatW);
-            if (cBat.Active) cBat.Set(Num(s.BatW, "W"), s.BatW / 60, Level(s.BatW, 30, 45), palette);
+            if (cBat.Active)
+            {
+                cBat.Set(Num(s.BatW, "W"), s.BatW / 60, Level(s.BatW, 30, 45), palette);
+                cBat.SetTip("Consumo del equipo", "Ahora", s.BatW.ToString("0.0") + " W", "Batería", s.BatPct + " %");
+            }
+        }
 
-            tipText.Text = BuildTip(s);
-            last = s;
-            Place(s);
+        static string Gb(double v) { return v.ToString("0.0") + " GB"; }
+
+        /// <summary>Diagnóstico: dibuja en una imagen el contenido de todos los avisos emergentes,
+        /// para revisarlos sin tener que pasar el ratón por cada columna.</summary>
+        public void RenderTips(string path)
+        {
+            StackPanel all = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.White };
+            foreach (Column c in cols)
+            {
+                if (!c.Active) continue;
+                UIElement tip = (UIElement)c.Tip.Content;
+                c.Tip.Content = null; // un elemento solo puede tener un padre
+                all.Children.Add(new Border { Child = tip, BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1), Margin = new Thickness(8), Padding = new Thickness(4), VerticalAlignment = VerticalAlignment.Top });
+            }
+            all.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            all.Arrange(new Rect(all.DesiredSize));
+            RenderTargetBitmap bmp = new RenderTargetBitmap((int)Math.Ceiling(all.DesiredSize.Width * 2), (int)Math.Ceiling(all.DesiredSize.Height * 2), 192, 192, PixelFormats.Pbgra32);
+            bmp.Render(all);
+            PngBitmapEncoder png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(bmp));
+            using (FileStream f = File.Create(path)) png.Save(f);
         }
 
         void Place(Snapshot s)
@@ -808,28 +905,6 @@ namespace MonitorBarra
         static string Num(double v, string unit)
         {
             return double.IsNaN(v) ? "–" : Math.Round(v).ToString("0") + unit;
-        }
-
-        static string BuildTip(Snapshot s)
-        {
-            StringBuilder sb = new StringBuilder();
-            sb.Append("CPU: ").Append(Num(s.Cpu, " %"));
-            sb.Append("\nRAM: ").Append(s.RamUsedGb.ToString("0.0")).Append(" / ").Append(s.RamTotalGb.ToString("0.0")).Append(" GB (").Append(Num(s.RamPct, " %")).Append(")");
-            if (s.HasGpu)
-            {
-                sb.Append("\nGPU ").Append(s.GpuName).Append(": ").Append(Num(s.Gpu, " %"))
-                  .Append(" · ").Append(Num(s.GpuTemp, " °C")).Append(" · ").Append(double.IsNaN(s.GpuW) ? "–" : s.GpuW.ToString("0.0") + " W");
-                if (!double.IsNaN(s.VramUsedGb))
-                    sb.Append("\nVRAM: ").Append(s.VramUsedGb.ToString("0.0")).Append(" / ").Append(s.VramTotalGb.ToString("0.0")).Append(" GB");
-            }
-            if (s.HasBattery)
-            {
-                sb.Append("\nBatería: ").Append(s.BatPct).Append(" %");
-                if (s.OnBattery) sb.Append(double.IsNaN(s.BatW) ? " · en uso" : " · consumo del equipo " + s.BatW.ToString("0.0") + " W");
-                else if (s.Charging) sb.Append(double.IsNaN(s.BatW) ? " · cargando" : " · cargando a " + s.BatW.ToString("0.0") + " W");
-                else sb.Append(" · enchufado");
-            }
-            return sb.ToString();
         }
     }
 
@@ -951,6 +1026,11 @@ namespace MonitorBarra
                 Bench(args[1]);
                 return;
             }
+            if (args.Length == 2 && args[0] == "--avisos")
+            {
+                Tips(args[1]);
+                return;
+            }
 
             NoPause = args.Length == 1 && args[0] == "--sin-pausa";
 
@@ -960,6 +1040,19 @@ namespace MonitorBarra
                 if (!first) return; // ya hay uno en marcha
                 new App().Run();
             }
+        }
+
+        /// <summary>Diagnóstico: guarda en un PNG el contenido de los avisos emergentes con datos reales.</summary>
+        static void Tips(string path)
+        {
+            Sensors sensors = new Sensors();
+            BarLocator locator = new BarLocator();
+            Read(sensors, locator);
+            Thread.Sleep(1000);
+            Snapshot s = Read(sensors, locator);
+            Overlay o = new Overlay(s.Taskbar); // no llega a mostrarse
+            o.Fill(s);
+            o.RenderTips(path);
         }
 
         /// <summary>Diagnóstico: coste en CPU de cada grupo de lecturas (20 repeticiones).</summary>

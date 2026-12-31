@@ -25,7 +25,7 @@ Cada valor lleva una barrita de nivel que pasa a ámbar y a rojo cuando es alto.
 
 Los indicadores van dentro de un panel azulado con borde, más claro que la barra de tareas, que delimita el grupo. El tono lo distingue del panel blanco de MonitorIA, un widget hermano que mide el consumo de las herramientas de IA.
 
-- **Pasar el ratón por encima:** detalle (GB usados, modelo de GPU, estado de la batería).
+- **Pasar el ratón por un indicador:** se resalta y muestra su propio detalle (memoria en uso, libre y total; resumen de la gráfica; etc.).
 - **Clic:** abre el Administrador de tareas.
 - **Clic derecho:** casillas para elegir qué indicadores se ven (la elección se conserva), «Iniciar con Windows» y «Cerrar el widget».
 
@@ -62,6 +62,7 @@ powershell -ExecutionPolicy Bypass -File .\compilar.ps1
 | `MonitorBarra.exe --dump salida.txt` | Escribe una lectura de todos los sensores y de la posición de la barra, y termina. |
 | `MonitorBarra.exe --bench salida.txt` | Mide el coste en CPU de cada grupo de lecturas (20 repeticiones). |
 | `MonitorBarra.exe --sin-pausa` | Funciona normal, pero sin pausarse con la sesión bloqueada. |
+| `MonitorBarra.exe --avisos salida.png` | Dibuja en una imagen el contenido de todos los avisos emergentes, con datos reales. |
 
 ## Estado de las pruebas
 
@@ -81,11 +82,13 @@ Todo se comprobó en un solo equipo: portátil con Windows 11 Pro (build 26300),
 | Vuelve solo si otro programa lo minimiza | Minimizado a la fuerza dos veces: restaurado en 1 s o menos; la versión anterior seguía minimizada a los 4 s |
 | Se oculta cuando algo ocupa la pantalla completa | Visto una vez, con la capa de control de pantalla del asistente |
 | El instalador copia, registra el arranque y lanza | Leyendo el registro y la ruta del proceso |
+| Alineado con MonitorIA: mismas filas para etiquetas, valores y barritas, mismo ancho de columna y de barrita, mismos huecos | Medido fila a fila en una captura con los dos widgets juntos |
+| Contenido de los avisos emergentes de cada indicador | Imagen generada con `--avisos` |
 | Consumo propio | ≈0,15 % de CPU total (328 ms en 15 s, 16 hilos) y entre 78 y 100 MB de RAM |
 
 **Sin probar:**
 
-- El clic izquierdo (abrir el Administrador de tareas), el aviso emergente y las opciones «Iniciar con Windows» y «Cerrar el widget» del menú.
+- El clic izquierdo (abrir el Administrador de tareas), que los avisos emergentes y el resaltado aparezcan al pasar el ratón, y las opciones «Iniciar con Windows» y «Cerrar el widget» del menú.
 - Que se oculte con un vídeo o un juego a pantalla completa.
 - Que se recupere si se reinicia el Explorador de Windows.
 - Que arranque de verdad tras reiniciar el equipo, y `Desinstalar.cmd`.
