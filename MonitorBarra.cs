@@ -30,6 +30,7 @@
 // =====================================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -384,6 +385,33 @@ namespace MonitorBarra
         }
     }
 
+    /// <summary>Indicadores que el usuario ha ocultado; se guardan en el registro de su usuario.</summary>
+    static class Prefs
+    {
+        const string Key = @"Software\MonitorBarra", Value = "Ocultos";
+
+        public static HashSet<string> LoadHidden()
+        {
+            HashSet<string> hidden = new HashSet<string>();
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Key))
+                {
+                    string v = k == null ? null : k.GetValue(Value) as string;
+                    if (v != null) foreach (string n in v.Split(',')) if (n.Length > 0) hidden.Add(n);
+                }
+            }
+            catch { }
+            return hidden;
+        }
+
+        public static void SaveHidden(HashSet<string> hidden)
+        {
+            try { using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Key)) k.SetValue(Value, string.Join(",", hidden)); }
+            catch { }
+        }
+    }
+
     static class Autostart
     {
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", Name = "MonitorBarra";
@@ -452,6 +480,7 @@ namespace MonitorBarra
     {
         public const double Width = 44, BarWidth = 28;
         public readonly StackPanel Root;
+        public readonly string Name;
         public bool Active = true;
         readonly TextBlock label, value;
         readonly Border track, fill;
@@ -459,6 +488,7 @@ namespace MonitorBarra
 
         public Column(string name)
         {
+            Name = name;
             FontFamily font = new FontFamily("Segoe UI Variable Text, Segoe UI");
             label = new TextBlock { Text = name, FontFamily = font, FontSize = 9, Opacity = 0.66, HorizontalAlignment = HorizontalAlignment.Center };
             value = new TextBlock { Text = "–", FontFamily = font, FontSize = 13, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, -1, 0, 0) };
@@ -499,6 +529,9 @@ namespace MonitorBarra
         readonly Column cCpu = new Column("CPU"), cRam = new Column("RAM"), cGpu = new Column("GPU"),
                         cVram = new Column("VRAM"), cTemp = new Column("TEMP"), cW = new Column("GPU W"), cBat = new Column("BAT W");
         readonly Column[] cols;
+        readonly HashSet<string> hidden = Prefs.LoadHidden();
+        readonly List<MenuItem> picks = new List<MenuItem>();
+        Snapshot last;
         Palette palette = Palette.For(true);
         bool light = true, hover;
         IntPtr hwnd;
@@ -565,9 +598,41 @@ namespace MonitorBarra
         // desarrollo nadie movió el ratón sobre el widget. En una ventana que no toma el foco
         // (WS_EX_NOACTIVATE) los menús de WPF pueden no cerrarse al hacer clic fuera; el
         // SetForegroundWindow de arriba intenta evitarlo.
+        /// <summary>Una casilla por indicador. El menú no se cierra al pulsarlas, para cambiar varias seguidas.</summary>
+        void AddPicks(ContextMenu menu)
+        {
+            menu.Items.Add(new MenuItem { Header = "Indicadores visibles", IsEnabled = false });
+            foreach (Column c in cols)
+            {
+                Column col = c;
+                MenuItem m = new MenuItem { Header = col == cBat ? "BAT W (solo con batería)" : col.Name, IsCheckable = true, IsChecked = !hidden.Contains(col.Name), StaysOpenOnClick = true, Tag = col };
+                m.Click += delegate
+                {
+                    if (m.IsChecked) hidden.Remove(col.Name); else hidden.Add(col.Name);
+                    Prefs.SaveHidden(hidden);
+                    LockLastPick();
+                    if (last != null) Place(last);
+                };
+                picks.Add(m);
+                menu.Items.Add(m);
+            }
+            LockLastPick();
+        }
+
+        /// <summary>La última casilla marcada no se puede quitar: sin indicadores no quedaría dónde
+        /// hacer clic para recuperarlos. BAT W no cuenta, porque solo aparece con batería.</summary>
+        void LockLastPick()
+        {
+            int n = 0;
+            foreach (MenuItem m in picks) if (m.IsChecked && m.Tag != cBat) n++;
+            foreach (MenuItem m in picks) m.IsEnabled = !(m.IsChecked && n == 1 && m.Tag != cBat);
+        }
+
         ContextMenu BuildMenu()
         {
             ContextMenu menu = new ContextMenu();
+            AddPicks(menu);
+            menu.Items.Add(new Separator());
             MenuItem task = new MenuItem { Header = "Abrir el Administrador de tareas" };
             task.Click += delegate { OpenTaskManager(); };
             MenuItem auto = new MenuItem { Header = "Iniciar con Windows", IsCheckable = true };
@@ -623,13 +688,17 @@ namespace MonitorBarra
             if (cBat.Active) cBat.Set(Num(s.BatW, "W"), s.BatW / 60, Level(s.BatW, 30, 45), palette);
 
             tipText.Text = BuildTip(s);
+            last = s;
             Place(s);
         }
 
         void Place(Snapshot s)
         {
             int want = 0;
-            foreach (Column c in cols) if (c.Active) want++;
+            foreach (Column c in cols) if (c.Active && !hidden.Contains(c.Name)) want++;
+            // Si lo elegido no está disponible en este equipo, se muestra todo.
+            bool all = want == 0;
+            if (all) foreach (Column c in cols) if (c.Active) want++;
 
             double scale = s.Scale;
             double right = 0;
@@ -640,7 +709,7 @@ namespace MonitorBarra
                 double avail = right - (s.LeftLimit / scale + Gap) - 2 * Pad;
                 n = Math.Min(want, (int)Math.Floor(avail / Column.Width));
             }
-            if (n < 2 && s.TrayLeft > 0)
+            if (n < Math.Min(2, want) && s.TrayLeft > 0)
             {
                 // Barra alineada a la izquierda (sin hueco junto a Inicio): se coloca junto a la bandeja.
                 right = s.TrayLeft / scale - Gap;
@@ -657,7 +726,7 @@ namespace MonitorBarra
             int shown = 0;
             foreach (Column c in cols)
             {
-                bool vis = c.Active && shown < n;
+                bool vis = c.Active && (all || !hidden.Contains(c.Name)) && shown < n;
                 if (vis) shown++;
                 Visibility v = vis ? Visibility.Visible : Visibility.Collapsed;
                 if (c.Root.Visibility != v) c.Root.Visibility = v;

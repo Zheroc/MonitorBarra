@@ -27,7 +27,7 @@ Los indicadores van dentro de un panel azulado con borde, más claro que la barr
 
 - **Pasar el ratón por encima:** detalle (GB usados, modelo de GPU, estado de la batería).
 - **Clic:** abre el Administrador de tareas.
-- **Clic derecho:** «Iniciar con Windows» y «Cerrar el widget».
+- **Clic derecho:** casillas para elegir qué indicadores se ven (la elección se conserva), «Iniciar con Windows» y «Cerrar el widget».
 
 ## Requisitos
 
@@ -104,7 +104,7 @@ Qué hace y qué no hace el programa:
 
 - **No usa la red.** No hay ninguna llamada a Internet: ni telemetría, ni actualizaciones, ni descargas.
 - **No pide permisos de administrador.** Todo se ejecuta con los permisos de tu usuario.
-- **Solo lee.** Consulta sensores del sistema y la posición de la barra de tareas. Lo único que escribe es la entrada de arranque de tu usuario (opción «Iniciar con Windows» o el instalador) y, en los modos de diagnóstico, el archivo de salida que tú indiques.
+- **Solo lee.** Consulta sensores del sistema y la posición de la barra de tareas. Lo único que escribe es, en el registro de tu usuario, la entrada de arranque (opción «Iniciar con Windows» o el instalador) y los indicadores ocultos; y, en los modos de diagnóstico, el archivo de salida que tú indiques.
 - **No se distribuye ningún ejecutable.** Se compila en tu equipo desde un único archivo de código que puedes leer antes.
 
 Medidas tomadas tras una revisión posterior a la publicación:
