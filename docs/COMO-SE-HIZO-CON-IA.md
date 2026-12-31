@@ -123,7 +123,7 @@ El menú del clic derecho llevaba una semana publicado, y con casillas nuevas, s
 
 Con el ratón real quedó comprobado que el menú se abre, que las casillas muestran y ocultan indicadores al instante, que la elección se guarda y sobrevive a un reinicio, y que el menú se cierra con Escape o con un clic fuera.
 
-La prueba tuvo además un efecto secundario: la herramienta de control minimizó las demás ventanas, entre ellas la del widget hermano, que al no tener botón en la barra quedó como una pestaña en una esquina. Hubo que restaurarla a mano.
+La prueba tuvo además un efecto secundario: la herramienta de control minimizó las demás ventanas, entre ellas la del widget hermano, que al no tener botón en la barra quedó como una pestaña en una esquina. Hubo que restaurarla a mano. Más tarde le ocurrió lo mismo a MonitorBarra, y desde entonces los dos widgets se restauran solos.
 
 ## Qué enseña este caso
 
@@ -153,7 +153,7 @@ Las etiquetas de [`MonitorBarra.cs`](../MonitorBarra.cs) enlazan esta historia c
 
 | Etiqueta | Qué marca | Dónde aparece |
 |---|---|---|
-| `[LECCIÓN]` | Una decisión que salió de medir o de corregir un error | Atributo de carga de DLL (antes del espacio de nombres), interop COM, `Sensors.ReadCpu`, `BarLocator`, `App.OnStartup`, `App.Loop`, `Program.Bench` |
+| `[LECCIÓN]` | Una decisión que salió de medir o de corregir un error | Atributo de carga de DLL (antes del espacio de nombres), interop COM, `Sensors.ReadCpu`, `BarLocator`, `Overlay.Place`, `App.OnStartup`, `App.Loop`, `Program.Bench` |
 | `[IA-REVISAR]` | Código que merece desconfianza: no documentado, escrito de memoria o sin probar | `SYSTEM_BATTERY_STATE`, NVML, interop COM, `BarLocator.Query`, `Overlay` (ventana con dueño y menú), `App.Apply` |
 
 ## Ejercicios

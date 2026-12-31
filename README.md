@@ -78,6 +78,7 @@ Todo se comprobó en un solo equipo: portátil con Windows 11 Pro (build 26300),
 | Se pausa con la sesión bloqueada | 16 ms de CPU en 10 s durante el bloqueo |
 | Menú del clic derecho: se abre, las casillas muestran y ocultan indicadores al instante, la elección se guarda y sobrevive a un reinicio, y se cierra con Escape o con un clic fuera | Ratón real (control de escritorio) y capturas de pantalla |
 | Sigue por delante de la barra después de tomar el foco | Orden de las ventanas y captura, tras corregir un fallo que lo dejaba tapado |
+| Vuelve solo si otro programa lo minimiza | Minimizado a la fuerza dos veces: restaurado en 1 s o menos; la versión anterior seguía minimizada a los 4 s |
 | Se oculta cuando algo ocupa la pantalla completa | Visto una vez, con la capa de control de pantalla del asistente |
 | El instalador copia, registra el arranque y lanza | Leyendo el registro y la ruta del proceso |
 | Consumo propio | ≈0,15 % de CPU total (328 ms en 15 s, 16 hilos) y entre 78 y 100 MB de RAM |

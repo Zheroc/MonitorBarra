@@ -99,6 +99,8 @@ namespace MonitorBarra
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int idx);
         [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] public static extern IntPtr SetWindowLongPtr(IntPtr h, int idx, IntPtr v);
         [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
+        [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
         [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
 
         [DllImport("kernel32.dll")] public static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX m);
@@ -739,6 +741,12 @@ namespace MonitorBarra
                 if (IsVisible) Hide();
                 return;
             }
+
+            // [LECCIÓN] Otro programa puede minimizar el widget: lo hizo la herramienta de control de
+            // pantalla durante las pruebas. Como no tiene botón en la barra, no habría forma de
+            // recuperarlo a mano, así que se restaura solo, sin tomar el foco.
+            const int SW_SHOWNOACTIVATE = 4;
+            if (hwnd != IntPtr.Zero && Native.IsIconic(hwnd)) Native.ShowWindow(hwnd, SW_SHOWNOACTIVATE);
 
             // Si no caben todas, se descartan las columnas del final.
             int shown = 0;
