@@ -407,19 +407,24 @@ namespace MonitorBarra
 
     sealed class Palette
     {
-        public Brush Text, Track, Normal, Warn, Crit, Hover;
+        public Brush Text, Track, Normal, Warn, Crit;
+        // Fondo y borde del panel que agrupa los indicadores. Es más claro que la barra de tareas
+        // y de tono azulado, para distinguirlo del panel blanco del widget hermano MonitorIA.
+        public Brush Group, GroupHover, Edge;
 
         public static Palette For(bool light)
         {
             Palette p = new Palette();
             if (light)
             {
-                p.Text = B(0xFF, 0x1B, 0x1B, 0x1B); p.Track = B(0x26, 0x00, 0x00, 0x00); p.Hover = B(0x12, 0x00, 0x00, 0x00);
+                p.Text = B(0xFF, 0x1B, 0x1B, 0x1B); p.Track = B(0x26, 0x00, 0x00, 0x00);
+                p.Group = B(0xE6, 0xE8, 0xF2, 0xFF); p.GroupHover = B(0xF2, 0xD8, 0xE9, 0xFF); p.Edge = B(0x59, 0x00, 0x5F, 0xB8);
                 p.Normal = B(0xFF, 0x00, 0x5F, 0xB8); p.Warn = B(0xFF, 0xB3, 0x6B, 0x00); p.Crit = B(0xFF, 0xC4, 0x2B, 0x1C);
             }
             else
             {
-                p.Text = B(0xFF, 0xFF, 0xFF, 0xFF); p.Track = B(0x30, 0xFF, 0xFF, 0xFF); p.Hover = B(0x16, 0xFF, 0xFF, 0xFF);
+                p.Text = B(0xFF, 0xFF, 0xFF, 0xFF); p.Track = B(0x30, 0xFF, 0xFF, 0xFF);
+                p.Group = B(0x30, 0x60, 0xCD, 0xFF); p.GroupHover = B(0x48, 0x60, 0xCD, 0xFF); p.Edge = B(0x66, 0x60, 0xCD, 0xFF);
                 p.Normal = B(0xFF, 0x60, 0xCD, 0xFF); p.Warn = B(0xFF, 0xFF, 0xC8, 0x3D); p.Crit = B(0xFF, 0xFF, 0x7B, 0x72);
             }
             return p;
@@ -478,7 +483,7 @@ namespace MonitorBarra
     sealed class Overlay : Window
     {
         public readonly IntPtr OwnerHandle;
-        const double Gap = 6;
+        const double Gap = 6, Pad = 5; // Pad: borde (1) + margen interior (4) del panel, a cada lado
 
         readonly Border root;
         readonly TextBlock tipText;
@@ -520,7 +525,8 @@ namespace MonitorBarra
             StackPanel row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             foreach (Column c in cols) row.Children.Add(c.Root);
 
-            root = new Border { CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 4, 0, 4), Child = row, Cursor = Cursors.Hand };
+            // El panel: mismas medidas que el de MonitorIA para que los dos grupos queden alineados.
+            root = new Border { CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1), Padding = new Thickness(Pad - 1, 0, Pad - 1, 0), Margin = new Thickness(0, 4, 0, 4), Child = row, Cursor = Cursors.Hand };
             Content = root;
 
             tipText = new TextBlock { FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"), FontSize = 12, LineHeight = 18 };
@@ -574,8 +580,9 @@ namespace MonitorBarra
 
         void PaintRoot()
         {
-            // Alfa 1/255: invisible, pero hace que toda la zona del widget reciba el ratón.
-            root.Background = hover ? palette.Hover : new SolidColorBrush(Color.FromArgb(1, 128, 128, 128));
+            // El panel delimita el grupo y, al no ser transparente, recibe el ratón en toda su zona.
+            root.Background = hover ? palette.GroupHover : palette.Group;
+            root.BorderBrush = palette.Edge;
         }
 
         public void Update(Snapshot s)
@@ -619,7 +626,7 @@ namespace MonitorBarra
             if (s.StartLeft >= 0)
             {
                 right = s.StartLeft / scale - Gap;
-                double avail = right - (s.LeftLimit / scale + Gap);
+                double avail = right - (s.LeftLimit / scale + Gap) - 2 * Pad;
                 n = Math.Min(want, (int)Math.Floor(avail / Column.Width));
             }
             if (n < 2 && s.TrayLeft > 0)
@@ -645,7 +652,7 @@ namespace MonitorBarra
                 if (c.Root.Visibility != v) c.Root.Visibility = v;
             }
 
-            double w = shown * Column.Width, h = (s.Bar.Bottom - s.Bar.Top) / scale;
+            double w = shown * Column.Width + 2 * Pad, h = (s.Bar.Bottom - s.Bar.Top) / scale;
             double left = right - w, top = s.Bar.Top / scale;
             if (Math.Abs(Width - w) > 0.1) Width = w;
             if (Math.Abs(Height - h) > 0.1) Height = h;

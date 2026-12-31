@@ -4,6 +4,8 @@ Widget para la barra de tareas de Windows 11 que muestra el consumo del PC (CPU,
 
 ![MonitorBarra en la barra de tareas](docs/captura.png)
 
+*En la captura, con la barra alineada a la izquierda: al no haber hueco junto a Inicio, el widget se coloca junto a la bandeja del sistema.*
+
 > **Proyecto generado con IA y publicado como material formativo.**
 > Todo el código lo escribió un asistente de IA (Claude, en Claude Code) a partir de una petición de una frase. Está probado en un único equipo y tiene partes sin probar, señaladas abajo y en el propio código. Úsalo para aprender y revísalo antes de fiarte de él.
 
@@ -20,6 +22,8 @@ Widget para la barra de tareas de Windows 11 que muestra el consumo del PC (CPU,
 | BAT W | vatios que consume todo el equipo (solo funcionando con batería) | `CallNtPowerInformation` |
 
 Cada valor lleva una barrita de nivel que pasa a ámbar y a rojo cuando es alto. Sin gráfica NVIDIA, las cuatro columnas de GPU no aparecen.
+
+Los indicadores van dentro de un panel azulado con borde, más claro que la barra de tareas, que delimita el grupo. El tono lo distingue del panel blanco de MonitorIA, un widget hermano que mide el consumo de las herramientas de IA.
 
 - **Pasar el ratón por encima:** detalle (GB usados, modelo de GPU, estado de la batería).
 - **Clic:** abre el Administrador de tareas.
@@ -67,6 +71,8 @@ Todo se comprobó en un solo equipo: portátil con Windows 11 Pro (build 26300),
 |---|---|
 | Compila con el `csc.exe` de Windows | Ejecutando `compilar.ps1` |
 | Se coloca a la izquierda de Inicio, por encima de la barra | Captura de pantalla y orden Z de las ventanas |
+| Con la barra alineada a la izquierda se coloca junto a la bandeja | Captura de pantalla |
+| El panel es más claro que la barra y distinto del de MonitorIA | Color medido en una captura: luminancia 240 frente a 230–235 de la barra (tema claro) |
 | Uso, temperatura y vatios de la GPU | Comparados con `nvidia-smi` |
 | Memoria RAM | Comparada con la que informa el sistema (9,3 frente a 9,7 GB, leídas con segundos de diferencia) |
 | Se pausa con la sesión bloqueada | 16 ms de CPU en 10 s durante el bloqueo |
@@ -80,7 +86,7 @@ Todo se comprobó en un solo equipo: portátil con Windows 11 Pro (build 26300),
 - Que se recupere si se reinicia el Explorador de Windows.
 - Que arranque de verdad tras reiniciar el equipo, y `Desinstalar.cmd`.
 - La columna BAT W (el equipo estuvo siempre enchufado) y el % de CPU frente al Administrador de tareas.
-- Tema oscuro, barra alineada a la izquierda, barra con ocultación automática y recorte de columnas por falta de sitio.
+- Tema oscuro (incluidos los colores del panel), barra con ocultación automática y recorte de columnas por falta de sitio.
 - Equipos sin NVIDIA o sin batería, varios monitores, otras escalas de pantalla, Windows 10.
 
 ## Limitaciones conocidas

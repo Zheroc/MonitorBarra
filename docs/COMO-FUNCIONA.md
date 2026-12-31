@@ -54,9 +54,9 @@ Además, `SHQueryUserNotificationState` dice si la sesión está bloqueada (el w
 
 La interfaz es WPF construido por código, sin XAML, para que todo el programa sea un único archivo compilable con el `csc.exe` que trae Windows.
 
-- La ventana es transparente (`AllowsTransparency`). El fondo del widget tiene una opacidad de 1/255: invisible, pero suficiente para que Windows le entregue los clics en vez de pasárselos a la barra.
-- Cada métrica es una `Column`: etiqueta, valor y barrita de nivel. Todas miden lo mismo de ancho, así que el ancho de la ventana es «número de columnas × 44».
-- `Palette` elige colores según el tema de la barra (claro u oscuro), leído del registro.
+- La ventana es transparente (`AllowsTransparency`). Solo se ve el panel que agrupa los indicadores: un rectángulo redondeado, translúcido y con borde. Las zonas totalmente transparentes dejan pasar los clics a la barra; el panel, al tener color, los recibe.
+- Cada métrica es una `Column`: etiqueta, valor y barrita de nivel. Todas miden lo mismo de ancho, así que el ancho de la ventana es «número de columnas × 44» más el margen del panel.
+- `Palette` elige colores según el tema de la barra (claro u oscuro), leído del registro. El panel es azulado y más claro que la barra; las medidas (radio, borde, márgenes) son las mismas que usa el widget hermano MonitorIA para que los dos grupos queden alineados.
 - Las posiciones que da Windows están en píxeles físicos y WPF trabaja en unidades independientes de la escala; `Overlay.Place` divide por el factor de escala de la pantalla (1,25 al 125 %).
 
 ## Cómo añadir una columna
