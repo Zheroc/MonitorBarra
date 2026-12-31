@@ -821,7 +821,6 @@ namespace MonitorBarra
                 else if (s.Charging) sb.Append(double.IsNaN(s.BatW) ? " · cargando" : " · cargando a " + s.BatW.ToString("0.0") + " W");
                 else sb.Append(" · enchufado");
             }
-            sb.Append("\n\nClic: Administrador de tareas · Clic derecho: opciones");
             return sb.ToString();
         }
     }
