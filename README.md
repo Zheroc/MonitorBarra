@@ -42,7 +42,7 @@ Los indicadores van dentro de un panel azulado con borde, más claro que la barr
 
 El instalador hace cuatro cosas, todas en tu usuario y sin permisos de administrador:
 
-1. Compila `MonitorBarra.exe` si no existe (el ejecutable no se distribuye en el repositorio).
+1. Compila `MonitorBarra.exe` desde el código, aunque ya hubiera uno en la carpeta.
 2. Lo copia a `%LOCALAPPDATA%\Programs\MonitorBarra`.
 3. Añade la entrada `MonitorBarra` en `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` para que arranque con Windows.
 4. Lo pone en marcha.
@@ -111,12 +111,12 @@ Medidas tomadas tras una revisión posterior a la publicación:
 
 - Las DLL del sistema y de NVIDIA se cargan solo desde `System32`, no desde la carpeta del programa.
 - El Administrador de tareas y las herramientas que usa el instalador se llaman por su ruta completa.
+- El instalador compila siempre desde el código: si ya hay un `MonitorBarra.exe` en la carpeta, lo borra en vez de instalarlo.
 
 Lo que conviene saber:
 
 - `Instalar.cmd` ejecuta `compilar.ps1` con `-ExecutionPolicy Bypass`. Afecta solo a esa ejecución y a ese archivo; no cambia la configuración de PowerShell.
 - El programa se instala en una carpeta de tu usuario. Cualquier otro programa que se ejecute con tu usuario podría sustituirlo, igual que podría añadir su propia entrada de arranque: no protege frente a un equipo ya comprometido.
-- Si descargas una copia de este proyecto desde otro sitio y trae un `MonitorBarra.exe` ya compilado, el instalador lo usará tal cual. Bórralo para que se compile desde el código.
 - Esta revisión la hizo el mismo asistente de IA que escribió el código. No es una auditoría independiente.
 
 ## Material formativo
